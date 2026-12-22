@@ -49,9 +49,6 @@ public static class BiomeRegistry
 		Register(CreateUnderworldBiome());
 	}
 
-	// ============================================================
-	// ============================================================
-
 	private static BiomeData CreateForestBiome()
 	{
 		return new BiomeData(BiomeType.Forest, "Forest")
@@ -515,9 +512,6 @@ public static class BiomeRegistry
 		return biome;
 	}
 
-	// ============================================================
-	// ============================================================
-
 	private static BiomeData CreateGraniteBiome()
 	{
 		var biome = new BiomeData(BiomeType.Granite, "Granite")
@@ -579,9 +573,6 @@ public static class BiomeRegistry
 
 		return biome;
 	}
-
-	// ============================================================
-	// ============================================================
 
 	private static BiomeData CreateUnderworldBiome()
 	{

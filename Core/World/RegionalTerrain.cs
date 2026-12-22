@@ -219,8 +219,8 @@ internal sealed class RegionalTerrain
         get
         {
             for (int i = 0; i <= ChunkGenerator.RegionalGraniteVersion - ChunkGenerator.RegionalMarbleVersion; i++)
-                if (this[ChunkGenerator.RegionalMarbleVersion + i] is PassLayer field)
-                    foreach (Rectangle area in field.Structures) yield return area;
+                if (this[ChunkGenerator.RegionalMarbleVersion + i] is PassLayer passLayer)
+                    foreach (Rectangle area in passLayer.Structures) yield return area;
         }
     }
 

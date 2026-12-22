@@ -5,9 +5,12 @@
 
 	<!-- General -->
 	<PropertyGroup>
-		<Nullable>annotations</Nullable>
-		<!-- 开发包也用于真实建图；保留调试符号，但允许 JIT 优化热路径。 -->
-		<Optimize>true</Optimize>
+
 	</PropertyGroup>
+
+	<!-- References -->
+	<ItemGroup>
+
+	</ItemGroup>
 
 </Project>

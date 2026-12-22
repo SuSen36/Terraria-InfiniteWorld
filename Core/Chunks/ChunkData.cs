@@ -144,7 +144,7 @@ public sealed class ChunkData
                 {
                     result._storageIndices = indices;
                     result._tiles = new TileSnapshot[count + 1];
-                    _entries.AsSpan(0, count + 1).CopyTo(MemoryMarshal.Cast<TileSnapshot, Vector256<byte>>(result._tiles));
+                    _entries.AsSpan(0, count + 1).CopyTo(MemoryMarshal.Cast<TileSnapshot, Vector256<byte>>(result._tiles.AsSpan()));
                 }
             }
             return result;
