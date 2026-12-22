@@ -1,26 +1,26 @@
 Infinite World turns Terraria's fixed-size world into an endless one: travel left or right as far as you want, with terrain, biomes and structures generating from your world seed as you go.
-Infinite World 把 Terraria 固定尺寸的世界变成无尽世界：想往左或往右走多远都行，地形、群系与结构随你的脚步由世界种子持续生成。
+Infinite World把Terraria固定尺寸的世界变成无尽世界：想往左或往右走多远都行，地形、群系与结构随你的脚步由世界种子持续生成。
 
 What it offers:
 模组特性:
 
 - Endless horizontal exploration. The world streams in 200x150-tile chunks as you move - there is no map edge to reach in either direction.
-- 横向无限探索。世界以 200x150 图格的区块随你的移动流式加载——无论往哪个方向，都没有可以到达的地图边缘。
+- 横向无限探索。世界以200x150图格的区块随你的移动流式加载——无论往哪个方向，都没有可以到达的地图边缘。
 
 - Full vanilla terrain recreation. All of Terraria's original terrain generation is reproduced, adapted pass by pass from the vanilla generator: surface and caverns, ocean, jungle, dungeon, jungle temple, floating islands, biomes, ores and more. The same seed always produces the same world, no matter the order you explore it in.
-- 完整还原原版地形。原版 Terraria 的全部地形生成均已还原，由原版生成器逐 Pass 适配而来：地表与洞穴、海洋、丛林、地牢、丛林神庙、漂浮岛、各群系、矿脉等。同一种子永远生成同一个世界，与你探索的先后顺序无关。
+- 完整还原原版地形。原版Terraria的全部地形生成均已还原，由原版生成器逐Pass适配而来：地表与洞穴、海洋、丛林、地牢、丛林神庙、漂浮岛、各群系、矿脉等。同一种子永远生成同一个世界，与你探索的先后顺序无关。
 
 - Full persistence. Chests (with contents and names), signs, tile entities, town NPCs, map exploration and modded tile data are all saved and restored across sessions.
-- 完整持久化。箱子（含物品与名称）、告示牌、图格实体、城镇 NPC、地图探索与模组图格数据全部跨会话保存与恢复。
+- 完整持久化。箱子（含物品与名称）、告示牌、图格实体、城镇NPC、地图探索与模组图格数据全部跨会话保存与恢复。
 
 - Background generation. Chunks are generated on background threads, so walking into new terrain stays smooth.
 - 后台生成。区块在后台线程上生成，走进新地形时保持流畅。
 
 How it works: the mod keeps a fixed-size active window of the world that follows you, and projects vanilla rendering, lighting and AI onto it. Everything inside behaves exactly like vanilla Terraria - no rewritten engine, same feel.
-运作方式：模组维护一个跟随你的固定大小活动窗口，把原版的渲染、光照与 AI 投影到窗口上。窗口内的一切行为与原版 Terraria 完全一致——不重写引擎，原版手感。
+运作方式：模组维护一个跟随你的固定大小活动窗口，把原版的渲染、光照与AI投影到窗口上。窗口内的一切行为与原版Terraria完全一致——不重写引擎，原版手感。
 
 Vanilla gameplay semantics are adapted for the endless world, including: ocean and beach spawning checks, fishing zone checks, invasion events (goblins, pirates), hardmode triggered by smashing altars, corruption and hallow spread, liquid flow, teleportation items (magic conch, teleportation and return potions), dungeon NPCs, and world map saving.
-原版玩法语义已为无尽世界做了兼容适配，包括：海洋与海滩刷怪判定、钓鱼区域判定、入侵事件（哥布林、海盗）、敲祭坛触发困难模式、腐化与神圣蔓延、液体流动、各类传送道具（魔法海螺、传送药水与回程药水）、地下城 NPC，以及世界地图保存。
+原版玩法语义已为无尽世界做了兼容适配，包括：海洋与海滩刷怪判定、钓鱼区域判定、入侵事件（哥布林、海盗）、敲祭坛触发困难模式、腐化与神圣蔓延、液体流动、各类传送道具（魔法海螺、传送药水与回程药水）、地下城NPC，以及世界地图保存。
 
 Status and known limitations:
 状态与已知限制:
@@ -32,13 +32,13 @@ Status and known limitations:
 - 大规模世界生成在低配置机器上仍可能造成卡顿；性能优化持续进行中。
 
 - Worlds created before 0.2.0 are regenerated from scratch after updating, since the old prototype generator has been replaced.
-- 0.2.0 之前创建的世界，更新后将从头重新生成——旧原型生成器已被替换。
+- 0.2.0之前创建的世界，更新后将从头重新生成——旧原型生成器已被替换。
 
 - Terrain content from other mods is not supported. Infinite World uses its own generation architecture, so terrain added by other mods (custom biomes, ores, structures) does not appear in its worlds.
-- 不兼容其他模组的地形内容。Infinite World 使用自研生成架构，其他模组新增的地形生成内容（自定义群系、矿脉、结构）不会出现在其世界中。
+- 不兼容其他模组的地形内容。Infinite World使用自研生成架构，其他模组新增的地形生成内容（自定义群系、矿脉、结构）不会出现在其世界中。
 
 AI usage disclosure: The code content in this mod was initially filled in using AI tools, then manually reviewed, revised, and rewritten by the author.
-AI 使用声明：本模组的代码由 AI 工具初步编写，再由作者人工审查、把关和再编写。
+AI使用声明：本模组的代码由AI工具初步编写，再由作者人工审查、把关和再编写。
 
 If you run into issues, check whether other world-gen or world-size mods are enabled first - those are the most likely source of conflicts.
 如果遇到问题，请先检查是否启用了其他世界生成或世界尺寸类模组——它们是最可能的冲突来源。
