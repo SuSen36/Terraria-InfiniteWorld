@@ -111,8 +111,9 @@ public class ChunkGenPipeline
 				// 丛林泥刷按相交块列切片，横向只读刷帧邻页。沙漠重试各自以蜂巢中心为锚。
 				ChunkGenerator.RegionalJungleVersion => new((1, (region.Settings.Height - 1) / height)),
 				ChunkGenerator.RegionalFullDesertVersion => new((1 + (region.Layout.DesertRadius + RegionalTerrain.FrameDepthLimit) / context.Geometry.Width, (region.Settings.Height - 1) / height)),
-				// 浮岛从200行向下找支撑。试画包含相交云团和相邻刷帧，只有中心页提交。
-				ChunkGenerator.RegionalFloatingIslandsVersion => new((2, Math.Max(2, region.WorldLayers.Surface / height))),
+				// 任一相交页都可能首次试画整座岛。最下方候选页须能读到第 0 页，反向还须覆盖查底深度。
+				ChunkGenerator.RegionalFloatingIslandsVersion => new((2, Math.Max(2,
+					Math.Max(region.WorldLayers.Surface, region.SurfaceLow + FloatingIslandsPass.IslandField.Reach) / height))),
 				ChunkGenerator.RegionalMushroomVersion => new((3, 4)),
 				ChunkGenerator.RegionalGraniteVersion or ChunkGenerator.RegionalMarbleVersion => new((2, 2)),
 				ChunkGenerator.RegionalLakesVersion => new((3, 3 + (region.WorldLayers.Surface - region.SurfaceLow + 20) / height)),

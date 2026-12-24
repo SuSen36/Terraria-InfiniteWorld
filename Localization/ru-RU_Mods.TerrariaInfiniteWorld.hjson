@@ -1,0 +1,8 @@
+UI: {
+	WorldSizeInfinite: Бесконечный
+	WorldDescriptionSizeInfinite: Для бесконечных приключений и неограниченных ресурсов.
+	WorldEvilBoth: Сосуществование
+	WorldDescriptionEvilBoth: Багрянец и Порча вместе захватят ваш мир.
+	PylonUnavailable: Столба назначения больше нет.
+	PylonAreaNotReady: Область назначения ещё не готова. Повторите попытку чуть позже.
+}

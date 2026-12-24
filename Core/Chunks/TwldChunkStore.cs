@@ -14,6 +14,7 @@ public sealed class TwldChunkStore : IChunkStore
     private const string ChunksKey = "chunks";
     private readonly object _sync = new();
     private Dictionary<ChunkCoord, ChunkData> _chunks = new();
+    private HashSet<ChunkCoord> _npcOwners = new();
 
     // 仅缓存存储版本独占的平面标签。全量保存按固定次序扫描，满额时不驱逐，避免循环淘汰。
     private const int ExportBudgetBytes = 32 * 1024 * 1024;
@@ -59,24 +60,37 @@ public sealed class TwldChunkStore : IChunkStore
     }
 
     internal readonly record struct TownNpcSnapshot(string Mod, string Name, int NetId, GlobalTilePosition Home,
-        GlobalTilePosition Position, float OffsetX, float OffsetY);
+        GlobalTilePosition Position, float OffsetX, float OffsetY, bool Homeless, string GivenName, int Variation);
 
-    // 已发布的块只读，锁内仅复制住房判定所需的值，不克隆图格或向查询方暴露可变标签。
-    internal void CopyHousedNpcs(ChunkCoord coord, List<TownNpcSnapshot> destination)
+    // 晶塔按区块查询，住房名册只遍历已知含 NPC 的区块。锁内不克隆图格、不调用模组代码。
+    internal void CopyStoredTownNpcs(ChunkCoord? coord, List<TownNpcSnapshot> destination)
     {
         lock (_sync)
         {
-            if (!_chunks.TryGetValue(coord, out ChunkData? chunk) || !chunk.Generated) return;
-            foreach (TagCompound tag in chunk.Npcs)
+            if (coord is ChunkCoord key)
             {
-                if (!tag.ContainsKey("homeGlobalX") || !tag.ContainsKey("homeTileY") || tag.GetBool("homeless") ||
-                    !tag.ContainsKey("globalTileX") || !tag.ContainsKey("tileY")) continue;
-                GlobalTilePosition position = new(tag.GetLong("globalTileX"), tag.GetInt("tileY"));
-                GlobalTilePosition home = new(tag.GetLong("homeGlobalX"), tag.GetInt("homeTileY"));
-                int netId = tag.ContainsKey("netID") ? tag.GetInt("netID") : 0;
-                destination.Add(new TownNpcSnapshot(tag.GetString("mod"), tag.GetString("name"), netId,
-                    home, position, tag.GetFloat("offsetX"), tag.GetFloat("offsetY")));
+                if (_chunks.TryGetValue(key, out ChunkData? chunk) && chunk.Generated) CopyTownNpcs(chunk, destination);
             }
+            else foreach (ChunkCoord owner in _npcOwners)
+            {
+                ChunkData chunk = _chunks[owner];
+                if (chunk.Generated) CopyTownNpcs(chunk, destination);
+            }
+        }
+    }
+
+    private static void CopyTownNpcs(ChunkData chunk, List<TownNpcSnapshot> destination)
+    {
+        foreach (TagCompound tag in chunk.Npcs)
+        {
+            if (!tag.ContainsKey("homeGlobalX") || !tag.ContainsKey("homeTileY") ||
+                !tag.ContainsKey("globalTileX") || !tag.ContainsKey("tileY")) continue;
+            GlobalTilePosition position = new(tag.GetLong("globalTileX"), tag.GetInt("tileY"));
+            GlobalTilePosition home = new(tag.GetLong("homeGlobalX"), tag.GetInt("homeTileY"));
+            int netId = tag.ContainsKey("netID") ? tag.GetInt("netID") : 0;
+            destination.Add(new TownNpcSnapshot(tag.GetString("mod"), tag.GetString("name"), netId,
+                home, position, tag.GetFloat("offsetX"), tag.GetFloat("offsetY"), tag.GetBool("homeless"),
+                tag.GetString("displayName"), tag.GetInt("npcTownVariationIndex")));
         }
     }
 
@@ -129,6 +143,8 @@ public sealed class TwldChunkStore : IChunkStore
             if (_exports.Remove(chunk.Coord, out (TagCompound Tag, int Bytes) cached))
                 _exportBytes -= cached.Bytes;
             _chunks[chunk.Coord] = chunk;
+            if (chunk.Npcs.Count == 0) _npcOwners.Remove(chunk.Coord);
+            else _npcOwners.Add(chunk.Coord);
         }
     }
 
@@ -141,6 +157,7 @@ public sealed class TwldChunkStore : IChunkStore
                 if (_exports.Remove(coord, out (TagCompound Tag, int Bytes) cached))
                     _exportBytes -= cached.Bytes;
                 _chunks.Remove(coord);
+                _npcOwners.Remove(coord);
             }
         }
     }
@@ -148,6 +165,7 @@ public sealed class TwldChunkStore : IChunkStore
     public int LoadWorldData(TagCompound tag, out bool chunksContainerCorrupted)
     {
         Dictionary<ChunkCoord, ChunkData> loaded = new();
+        HashSet<ChunkCoord> owners = new();
         ChunkData.StoragePalette? palette = null;
         chunksContainerCorrupted = false;
         IList<TagCompound> chunkTags = Array.Empty<TagCompound>();
@@ -171,6 +189,8 @@ public sealed class TwldChunkStore : IChunkStore
                 ChunkData chunk = ChunkSerializer.LoadTag(chunkTag);
                 chunk.Dirty = false;
                 loaded[chunk.Coord] = (palette ??= new()).Compact(chunk);
+                if (chunk.Npcs.Count != 0) owners.Add(chunk.Coord);
+                else owners.Remove(chunk.Coord);
             }
             catch (Exception)
             {
@@ -183,6 +203,7 @@ public sealed class TwldChunkStore : IChunkStore
             _exports.Clear();
             _exportBytes = 0;
             _chunks = loaded;
+            _npcOwners = owners;
             _spareTiles = null;
         }
         return skippedChunkCount;

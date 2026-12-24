@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.NoiseTerrain;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
@@ -517,11 +518,11 @@ public sealed class BuriedChestsPass : StructurePass
                                     }
                                 }
                                 else { picture = desert ? 242 : 246; variation = desert ? 37 + layer._random.Next(6) : WideHousePictures[layer._random.Next(8)]; }
-                                layer.PlaceHellDecor((x, room.Y + Math.Min(room.Height / 2, room.Height - 5)), (picture, variation, 0), true);
+                                UnderworldPass.PlaceHellDecor(layer, (x, room.Y + Math.Min(room.Height / 2, room.Height - 5)), (picture, variation, 0), true);
                             }
                             else if (i + phase == 1)
                             {
-                                layer.PlaceHellDecor((x, room.Y + 1), (34, layer._random.Next(6), 0), true);
+                                UnderworldPass.PlaceHellDecor(layer, (x, room.Y + 1), (34, layer._random.Next(6), 0), true);
                                 for (int dx = -1; dx <= 1; dx++)
                                     for (int dy = 1; dy <= 3; dy++) layer.Cell(x + dx, room.Y + dy, true).FrameX += 54;
                             }
@@ -532,7 +533,7 @@ public sealed class BuriedChestsPass : StructurePass
                             switch (layer._random.Next(4))
                             {
                                 case 0: layer.PlaceStructurePile(x, y, layer._random.Next(31, 34), 1, 185); break;
-                                case 1: layer.PlaceHellDecor((x, y), (186, layer._random.Next(22, 26), 0), true); break;
+                                case 1: UnderworldPass.PlaceHellDecor(layer, (x, y), (186, layer._random.Next(22, 26), 0), true); break;
                                 case 2:
                                     ReadOnlySpan<RegionalStatue?> statues = settings.Statues.Span;
                                     if (statues.Length > 2 && statues[layer._random.Next(2, statues.Length)] is RegionalStatue statue)
@@ -543,7 +544,7 @@ public sealed class BuriedChestsPass : StructurePass
                                     break;
                                 case 3:
                                     Point item = choices[layer._random.Next(choices.Length)];
-                                    layer.PlaceHellDecor((x, y), (item.X, item.Y, 0), true);
+                                    UnderworldPass.PlaceHellDecor(layer, (x, y), (item.X, item.Y, 0), true);
                                     break;
                             }
                         }
@@ -579,7 +580,7 @@ public sealed class BuriedChestsPass : StructurePass
                                 for (int attempt = 0; attempt < 10 + room.Width - 3 && !placedTool; attempt++)
                                 {
                                     int x = room.X + (attempt < 10 ? layer._random.Next(2, room.Width - 2) : attempt - 8);
-                                    layer.PlaceHellDecor((x, y), (type, 0, 0), true);
+                                    UnderworldPass.PlaceHellDecor(layer, (x, y), (type, 0, 0), true);
                                     ref TileSnapshot toolTile = ref layer.Cell(x, y);
                                     placedTool = toolTile.HasTile && (attempt >= 10 || toolTile.TileType == type);
                                 }

@@ -1,0 +1,8 @@
+UI: {
+	WorldSizeInfinite: Unendlich
+	WorldDescriptionSizeInfinite: Für endlose Erkundungen und unbegrenzte Ressourcen.
+	WorldEvilBoth: Koexistenz
+	WorldDescriptionEvilBoth: Purpur und Verderben werden gemeinsam in deine Welt eindringen.
+	PylonUnavailable: Der Zielpylon ist nicht mehr da.
+	PylonAreaNotReady: Das Zielgebiet ist noch nicht bereit. Versuche es gleich noch einmal.
+}

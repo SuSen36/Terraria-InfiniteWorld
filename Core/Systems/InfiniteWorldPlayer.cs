@@ -7,6 +7,7 @@ using Terraria.ID;
 using Terraria.IO;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
+using TerrariaInfiniteWorld.Core.Compat;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
@@ -116,10 +117,10 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 	internal RespawnDestination? PreparedRespawn { get; set; }
 	internal ReturnPortal? Portal { get; set; }
 	internal (uint Id, ReturnPoint Origin, RespawnDestination? Result)? PotionTransfer { get; set; }
-	internal bool AwaitingRespawn { get; set; }
+	internal RespawnRequest? PendingRespawn { get; set; }
 	internal LayoutHandoff Handoff { get; set; }
 	internal uint JoinStarted { get; set; }
-	internal ulong NextRespawnRequest { get; set; }
+	internal uint? LastRespawnSectionRequest { get; set; }
 
 	public override void Initialize()
 	{
@@ -132,8 +133,8 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		JoinStarted = 0;
 		PotionTransfer = null;
 		Portal = null;
-		AwaitingRespawn = false;
-		NextRespawnRequest = 0;
+		PendingRespawn = null;
+		LastRespawnSectionRequest = null;
 		_hasSavedPosition = false;
 		_savedGlobalPixelX = 0d;
 		_savedPixelY = 0f;
@@ -208,6 +209,12 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		if (Main.netMode == NetmodeID.Server && newPlayer && ModContent.GetInstance<InfiniteWorldSystem>().TryGetWindowState(out InfiniteWorldWindowSyncState windowState))
 		{
 			InfiniteWorldNet.SendWindowState(windowState, toWho);
+			if (windowState.IsInfiniteWorld)
+			{
+				ModContent.GetInstance<InfiniteWorldSystem>().SendPylonIndex(toWho);
+				ModContent.GetInstance<InfiniteWorldSystem>().SendTownRoster(toWho);
+				ImproveGameCompat.Instance?.Send(windowState.Revision, toWho);
+			}
 		}
 	}
 
@@ -251,7 +258,13 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		}
 	}
 
-	public override void PlayerDisconnect() => _netState = default;
+	public override void PlayerDisconnect()
+	{
+		_netState = default;
+		PendingRespawn = null;
+		PreparedRespawn = null;
+		LastRespawnSectionRequest = null;
+	}
 
 	public override void OnEnterWorld()
 	{
@@ -264,8 +277,8 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		_nextRestoreRequest = 0;
 		_restoreResult = default;
 		PreparedRespawn = null;
-		AwaitingRespawn = false;
-		NextRespawnRequest = 0;
+		PendingRespawn = null;
+		LastRespawnSectionRequest = null;
 	}
 
 	public override void UpdateDead()
@@ -279,6 +292,15 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 			_restoredPosition = true;
 			_requestedServerRestore = false;
 			_restoreResult = default;
+		}
+
+		// tML 在原版扣减计时器之前调用这里。提前预热，不修改计时器，也不替原版触发复活。
+		if (_enteredWorld && Main.netMode == NetmodeID.MultiplayerClient && Player.whoAmI == Main.myPlayer &&
+			Player.difficulty != PlayerDifficultyID.Hardcore && !Player.ghost)
+		{
+			InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+			if (system.IsInfiniteWorld && !PendingRespawn.HasValue && !PreparedRespawn.HasValue)
+				system.RequestRespawn(this, useBed: true);
 		}
 	}
 

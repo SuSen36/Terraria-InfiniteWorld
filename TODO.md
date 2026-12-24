@@ -28,7 +28,7 @@
 - [x] 传送与重生先保证目标 section 已同步再落位：传送/重生先移窗再补齐 section，复活钩子覆盖局部床坐标，入场传送由 `AwaitingRestoreAck` 门控（`InfiniteWorldSystem.Respawn.cs`、`InfiniteWorldMapSystem.Teleport.cs`）。
 - [x] NPC、城镇 NPC 房屋和入侵/事件位置的长期全局坐标持久化：NPC 经 `VanillaPersistenceAdapter.CaptureNpcs/SaveNpc` 按 `globalTileX`（long）+`globalData` 存取（`:700/:774/:1216`），城镇 NPC 房屋由 `InfiniteWorldTownNpcHome` 持全局真值（含 `isShimmered`），入侵目标 `_invasionTargetX`（long）与硬模式条带经 `InvasionsKey`/`StripeRangesKey` 写入 `LoadWorldData/SaveWorldData`（`InfiniteWorldSystem.cs:817/:899/:904`）；窗口平移期实体投影与在途物品重映射已完成（`InfiniteWorldSystem.SegmentEntities.cs`、`ProjectPendingItem`）。物品/弹幕原版世界存档本就不持久化，无迁移对象。
 - [x] 2026-12-22 复核：图鉴与击杀计数为纯全局标量（不依赖 chunk 投影），由原版世界存档随 `.twld` 原生保存，无需 chunk 感知适配；世界事件已由入侵全局化覆盖（见上条）。
-- [ ] 修复窗口平移击杀战斗中 Boss（石巨人假击杀）：`ShiftEntities`（`InfiniteWorldSystem.cs:3660`，调用点单人 `:3144` / 多人 `:2267`）对 `StaysMapped` 失败的 NPC 一律 `npc.active = false`，无 Boss 例外；石巨人复合体（身体245/附着头246/拳247,248/飞头249）在 recenter 最多 2000 tile 平移下混合存活 → `Main.CheckBossIndexes`（`Main.cs:18059`）置 `NPC.golemBoss = -1` → 原版部件自毁守卫（`NPC.cs:14180` 拳、`:31779` 附着头、`:32019` 飞头）`StrikeNPCNoInteraction(9999)` 把残存部件当场炸死，视觉即"被击杀"。假击杀实锤：`downedGolemBoss` 仅在身体 245 死亡时置位（`NPC.cs:85325`），失活不算；Boss 不入 chunk 持久化 → 石巨人永久消失、进度未解锁、电池浪费。修复方向：把"战斗中 Boss 必须始终处于活动窗口内"升为窗口平移不变量，平移规划阶段钳制平移量——泛化 `MoveWindowToContain`（`InfiniteWorldSystem.cs:3027`）从单锚点（玩家）为锚点集合（玩家 + active Boss 主体，如 `NPC.golemBoss` 指向的身体，无需枚举部件），实际平移量 = min(期望 recenter, 约束允许最大值)，`ShiftEntities` 不动；约束几何不可满足（玩家与 Boss 距离超出窗口容纳范围，即玩家彻底逃离战斗）时才允许失活，此时与原版"跑太远 Boss 消失"语义一致、不算缺陷。多人下锚点集由服务端权威收集；WOF 横贯型 Boss 需确认本体 X 可容纳（窗口宽 8400 足够）。副作用备注：玩家离开神庙/丛林石巨人伤害翻倍（`NPC.cs:14177-14180`），拉扯跑图本身也触发怒气。
+- [x] 石巨人假击杀风险：改为关联NPC整组投影（2026-12-24）。移除Boss窗口钳制，不改变窗口规划。`InfiniteWorldSystem.NpcProjection.cs`使用原槽位、`realLife`、已核对的原版部件索引和模组NPC生成父源分组，未能完整映射到同一段时挂起原实例，区块恢复后按全局X整组回投。挂起按主体剩余`timeLeft`计时，超时释放槽位，不结算击杀或进度；不跨退出存档。多人布局协议3携带实体批次，原版`SyncNPC`和ExtraAI同步完毕再放行AI。隔离测试通过，仍需游戏内实测石巨人二阶段、多人移窗、中途加入和模组Boss；仅用私有字段或自定义AI槽表达的关联需专门适配。
 - [x] 服务端拒绝越界或陈旧窗口的客户端操作：`RejectWorldPacket`/`RejectPendingLayoutPacket` 拦截越界与交接期包，被拒区域按 chunk 分块重发正确投影（`ResendRejectedTiles`）。
 
 ## P1：地图和探索
@@ -49,13 +49,15 @@
 
 ## P2：存档、恢复和开放兼容性
 
-- [x] 为 `.twld` chunk 存储增加 schema version：`ChunkFormatVersion = 8` 已写入且版本不匹配/校验和不符时抛 `InvalidDataException` 拒绝加载（`ChunkSerializer.LoadTag`）。
+- [x] 为 `.twld` chunk 存储增加 schema version：当前写入`ChunkFormatVersion = 4`，可读取3/4，版本不支持或校验和不符时抛 `InvalidDataException` 拒绝加载（`ChunkSerializer.LoadTag`）。
 - [x] 损坏 chunk 隔离：`TwldChunkStore.LoadWorldData` 已按单个 chunk 反序列化 try/catch 跳过并计数（`skippedChunkCount`，`:166-188`），容器级损坏以 `chunksContainerCorrupted` 显式上报（`:148-162`），不再整体阻断加载。
-- [ ] 补充旧版本迁移入口：`ChunkFormatVersion = 8` 不匹配仍直接拒绝加载，无升级迁移路径（2026-12-22 复核仍如此，仅隔离已落地）。
+- [ ] 旧版区块格式迁移（2026-12-24）：本机`传奇.twld`的1752个区块均为格式8，当前`ChunkSerializer`只读3/4，18:07的`WorldIOException`由版本拒读触发。旧版源码中8与4的编码一致，但校验和包含原始版本号，不能直接改存档数字。本次不做迁移。另有旧档出生点投影X=4200与`.wld`的X=6200不符的警告，需独立核对配对，不能据此自动平移。
 - [ ] 增加 chunk 备份轮换与恢复命令，避免窗口平移期间崩溃导致活动窗口和 `.twld` 数据不一致。
 - [ ] 增加开发者命令：跳转全局 X、强制保存/加载 chunk、打印 chunk 状态、重置客户端 sections（2026-12-22 复核：全库仍无 `ModCommand` 注册）。
 - [ ] 增加可自动化的 tModLoader 集成测试脚本：单人移动、多人进服、窗口平移、传送、放置/破坏方块、重登恢复。现有基础为 worldgen 侧自动化（`Test-InitialPass.ps1`、`Stream-InitialParity.py` 断点续跑对照、`Start-Multiplayer.py`），gameplay 行为级回归仍缺。
 - [ ] 晶塔跨 region 登记与命名：运行时判定（`InfiniteWorldSystem.Pylons.cs` 海岸/群落修正）与地图点击传送（`InfiniteWorldMapSystem.Teleport.cs`）已就绪，缺登记表与 `/nameworld`、`/namepylon` 命令（晶塔移窗兼容已实测，见《晶塔移窗兼容实测_2026-12-20.md》）。
+- [ ] 天气按region独立（评估在案，功能扩展立项，非兼容修复，按AGENTS.md纪律不顺带做，2026-12-24记录）：一个语义级观察（不是bug，是无限世界的固有观感差异）：原版的沙尘暴和降雨本来就是全图事件，在我们的无限世界里，这个「全图」变成了「全部已生成区域」——出生点在下雨时，横向几百个region外的雪原同样处于暴风雪中。这对兼容性无影响（原版玩家也接受全图天气），但如果将来想做「天气按region独立」的设计，那是功能扩展立项，不是兼容性修复。兼容性核对口径：沙尘暴/降雨状态为原版世界文件全局计时（不进chunk存储），触发与生效判定为玩家局部（`ZoneDesert`/`ZoneSnow`），视听与事件NPC生成为屏幕局部，Core下无任何天气挂钩；破坏面外，判定为兼容。
+- [ ] Thorium硬模矿石按进度补播（评估在案，功能扩展，前置依赖外部Pass注册入口恢复，不构成现阶段行动项，2026-12-24记录）：Thorium的Lodestone/Valadium矿在Coznix（堕落巨眼）死亡时按`OnBeholderDeath`算法全图播矿，Illumite在杀完全部机械Boss后由`GenerateIllumiteChunks`生成——这些是一次性事件，在「世界陆续生成」架构下（infiniteworlds按strip、本项目按region），新区域永远没有这批矿。infiniteworlds的`ThoriumCompat.cs`（760行）复刻了Thorium精确算法（每波矿脉数公式`(宽-200)×(高-150-岩层)/7500`、专家模式强度3-8）调用`WorldGen.OreRunner`补播；Illumite优先直接invoke Thorium自身方法保证1:1，读`lodestoneSpawns`/`valadiumSpawns`/`downedAllMechs`三个进度字段门控。对本项目：同类「事件只发生一次」问题以不同形式存在——`WorldGen.OreRunner`坐标上限`Main.maxTilesX`（=当前region宽）、依赖原版`WorldGen.genRand`，矿只落在打败Boss时恰好活动的region内，后续region永无此矿；但该问题前提是Thorium生成内容先能进世界（外部Pass注册入口恢复，见下条），故合并到该前置课题评估，不独立立项。
 - [ ] 条带整世界生成世界类型（评估在案，独立课题，不阻塞现有管线）：每条带 = 一次完整原版 `WorldGen.GenerateWorld`（含模组 pass）+ 逐 200 tile 切片落盘 + 接缝过渡带缝合，与 Infinite 类型按世界类型分流、不共享生成后端；需处理 seam 缝合、整条带生成开销、`int` 坐标上限与环形回绕取舍、多子活动区协调。外部 Pass 注册入口恢复（`docs/扩展性评估_附属模组Pass注册_2026-12-16.md`，当前 `Mod.Call` 直接抛异常）为前置课题。落地时在 AGENTS.md §11 登记路线例外并修订 `description.txt` 不兼容声明。
 - [x] tModLoader API 兼容性：工程经 ModSources 目录约定直接绑定本机 `tModLoader.targets`，源码对照口径为 tModLoader 2026.10.3.1 / 1.4.4.9（`tools/InitialPassInventory.md` 与各审计文档均按该版本核对），构建产物已产出（`dist/*.tmod`）；无独立验证脚本，按构建+源码对照口径视为已覆盖。
 

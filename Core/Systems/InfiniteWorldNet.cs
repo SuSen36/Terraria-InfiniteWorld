@@ -29,7 +29,15 @@ internal enum InfiniteWorldPacketType : byte
 	LayoutReady,
 	ReturnPotion,
 	InvasionItemResult,
-	InvasionProgress
+	InvasionProgress,
+	RespawnSections,
+	PylonIndex,
+	MapPylon,
+	NpcProjectionComplete,
+	GlobePositions,
+	CrystalStand,
+	ArmyProgress,
+	TownRoster
 }
 
 /// <summary>玩家全局位置同步状态。</summary>
@@ -149,6 +157,24 @@ internal static class InfiniteWorldNet
 		InfiniteWorldPacketType type = (InfiniteWorldPacketType)reader.ReadByte();
 		switch (type)
 		{
+			case InfiniteWorldPacketType.TownRoster when Main.netMode == NetmodeID.MultiplayerClient:
+				ModContent.GetInstance<InfiniteWorldSystem>().ReceiveTownRoster(reader);
+				break;
+			case InfiniteWorldPacketType.CrystalStand when Main.netMode == NetmodeID.Server && (uint)whoAmI < Main.maxPlayers:
+				ModContent.GetInstance<InfiniteWorldSystem>().ReceiveStandRequest(reader, whoAmI);
+				break;
+			case InfiniteWorldPacketType.ArmyProgress when Main.netMode == NetmodeID.MultiplayerClient:
+				ModContent.GetInstance<InfiniteWorldSystem>().ReadArmies(reader);
+				break;
+			case InfiniteWorldPacketType.GlobePositions when Main.netMode == NetmodeID.MultiplayerClient:
+				ModContent.GetInstance<InfiniteWorldSystem>().ReceiveGlobePositions(reader);
+				break;
+			case InfiniteWorldPacketType.MapPylon:
+				ModContent.GetInstance<InfiniteWorldSystem>().ReceivePylonAction(reader, whoAmI);
+				break;
+			case InfiniteWorldPacketType.PylonIndex when Main.netMode == NetmodeID.MultiplayerClient:
+				ModContent.GetInstance<InfiniteWorldSystem>().ReceivePylonIndex(reader);
+				break;
 			case InfiniteWorldPacketType.InvasionProgress when Main.netMode == NetmodeID.MultiplayerClient:
 				ModContent.GetInstance<InfiniteWorldSystem>().ReceiveInvasionProgress(reader);
 				break;
@@ -158,6 +184,9 @@ internal static class InfiniteWorldNet
 			case InfiniteWorldPacketType.ReturnPotion:
 				ModContent.GetInstance<InfiniteWorldSystem>().ReceiveReturnPotion(reader, whoAmI);
 				break;
+			case InfiniteWorldPacketType.RespawnSections when Main.netMode == NetmodeID.Server && (uint)whoAmI < Main.maxPlayers:
+				ModContent.GetInstance<InfiniteWorldSystem>().SyncRespawnSections(Main.player[whoAmI].GetModPlayer<InfiniteWorldPlayer>(), (reader.ReadInt64(), reader.ReadUInt16()));
+				break;
 			case InfiniteWorldPacketType.PrepareRespawn when Main.netMode == NetmodeID.Server && (uint)whoAmI < Main.maxPlayers:
 				GlobalTilePosition? bed = reader.ReadBoolean() ? new GlobalTilePosition(reader.ReadInt64(), reader.ReadInt32()) : null;
 				ModContent.GetInstance<InfiniteWorldSystem>().PrepareNetworkRespawn(Main.player[whoAmI], bed);
@@ -165,10 +194,12 @@ internal static class InfiniteWorldNet
 			case InfiniteWorldPacketType.RespawnPrepared when Main.netMode == NetmodeID.MultiplayerClient:
 				InfiniteWorldPlayer player = Main.LocalPlayer.GetModPlayer<InfiniteWorldPlayer>();
 				RespawnDestination? destination = reader.ReadBoolean() ? new RespawnDestination(new GlobalTilePosition(reader.ReadInt64(), reader.ReadInt32()), reader.ReadBoolean(), reader.ReadInt64()) : null;
-				if (Main.LocalPlayer.dead && player.AwaitingRespawn)
+				// 后续移窗会重新发布同一全局落点，不能只接收第一次应答。
+				if (Main.LocalPlayer.dead && (player.PendingRespawn.HasValue || player.PreparedRespawn.HasValue))
 				{
+					player.PendingRespawn = null;
 					player.PreparedRespawn = destination;
-					player.AwaitingRespawn = false;
+					player.LastRespawnSectionRequest = null;
 				}
 				break;
 			case InfiniteWorldPacketType.LayoutPrepared or InfiniteWorldPacketType.LayoutProjected or InfiniteWorldPacketType.LayoutAcknowledged
@@ -185,6 +216,9 @@ internal static class InfiniteWorldNet
 				break;
 			case InfiniteWorldPacketType.CancelLayout or InfiniteWorldPacketType.LayoutReady when Main.netMode == NetmodeID.MultiplayerClient:
 				ModContent.GetInstance<InfiniteWorldSystem>().ReceiveLayoutSignal(type, reader.ReadInt64());
+				break;
+			case InfiniteWorldPacketType.NpcProjectionComplete when Main.netMode == NetmodeID.MultiplayerClient:
+				ModContent.GetInstance<InfiniteWorldSystem>().CompleteNpcProjection(reader.ReadInt64());
 				break;
 			case InfiniteWorldPacketType.WindowState:
 				ReceiveWindowState(reader);

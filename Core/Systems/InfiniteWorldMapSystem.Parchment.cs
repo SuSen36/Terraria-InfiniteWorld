@@ -13,7 +13,10 @@ namespace TerrariaInfiniteWorld.Core.Systems;
 
 public sealed partial class InfiniteWorldMapSystem
 {
+	// 原版虫洞命中框半径为 14 UI 像素。所有贴边标记使用同一份可放置中心范围。
+	private const int MapMarkerRadius = 14;
 	private Rectangle _fullscreenContent;
+	private Rectangle _mapMarkerBounds;
 	private Rectangle _savedFullscreenScissor;
 	private RasterizerState? _fullscreenRasterizer;
 	private bool _fullscreenClipped;
@@ -120,20 +123,22 @@ public sealed partial class InfiniteWorldMapSystem
 			bool sameWindow = ReferenceEquals(_clickWindow, _fullscreenWindow);
 			bool left = sameWindow && _mapLeft.Pending && Main.mouseLeft;
 			bool right = sameWindow && _mapRight.Pending && Main.mouseRight;
-			bool onMap = (left || right) && TryGetFullscreenMapTile(Main.MouseScreen, out _);
-			_mapLeft.Pending = false;
-			_mapRight.Pending = false;
-			_mapLeft.Present(false, left && onMap);
-			_mapRight.Present(true, right && onMap);
-			_leftPressForControls = left && !onMap;
-			_fullscreenClickActive = onMap;
-
 			// 原版在未缩放坐标中画头像，附加文字在 UI 坐标中绘制；共同使用纸身与屏幕的交集。
 			_mapMarkers.Clear();
 			int leftEdge = (int)MathF.Ceiling(_fullscreenContent.Left / Main.UIScale);
 			int topEdge = (int)MathF.Ceiling(_fullscreenContent.Top / Main.UIScale);
 			_teamMapBounds = new Rectangle(leftEdge, topEdge, (int)(_fullscreenContent.Right / Main.UIScale) - leftEdge,
 				(int)(_fullscreenContent.Bottom / Main.UIScale) - topEdge);
+			_mapMarkerBounds = _teamMapBounds;
+			_mapMarkerBounds.Inflate(-MapMarkerRadius, -MapMarkerRadius);
+			bool pylon = PrepareEdgePylons(left, right);
+			bool onMap = !pylon && (left || right) && TryGetFullscreenMapTile(Main.MouseScreen, out _);
+			_mapLeft.Pending = false;
+			_mapRight.Pending = false;
+			_mapLeft.Present(false, left && onMap);
+			_mapRight.Present(true, right && onMap);
+			_leftPressForControls = left && !pylon && !onMap;
+			_fullscreenClickActive = onMap;
 		}
 		if (_followFullscreenPlayer && (_fullscreenContent.Width != _fullscreenScreenSize.X || _fullscreenContent.Height != _fullscreenScreenSize.Y))
 		{

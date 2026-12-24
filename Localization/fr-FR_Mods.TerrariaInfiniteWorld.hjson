@@ -1,0 +1,8 @@
+UI: {
+	WorldSizeInfinite: Infini
+	WorldDescriptionSizeInfinite: Conçu pour une exploration sans fin et des ressources illimitées.
+	WorldEvilBoth: Coexistence
+	WorldDescriptionEvilBoth: Le carmin et la corruption envahiront tous deux votre monde.
+	PylonUnavailable: Le pylône de destination n’existe plus.
+	PylonAreaNotReady: La zone de destination n’est pas encore prête. Réessayez dans un instant.
+}

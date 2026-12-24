@@ -29,16 +29,16 @@ internal static class StonePlacement
                 entries = new();
                 int top = layer.Geometry.GetChunkStartY(owner);
                 if (count > 0)
-                foreach ((int x, long band, int seed) in layer.IntersectingBands(owner, (spacing, Math.Min(spacing, 2 * reach), reach)))
-                {
-                    (double surface, double rock) = layer.Region.Profile.SampleContinuousLayers(checked(layer.RegionOriginX + x));
-                    int start = settings.Remix ? (int)surface + 100 : (int)rock + 20;
-                    int end = settings.Remix ? (int)rock : settings.Height - 220;
-                    if (end <= start) continue;
-                    ChunkRandomState key = new(settings.Seed, band);
-                    int y = key.HashRange(layer._version, 2, start, end);
-                    if (y + reach >= top && y - reach < top + layer.Geometry.Height) entries.Add((new Point(x, y), seed));
-                }
+                    foreach ((int x, long band, int seed) in layer.IntersectingBands(owner, (spacing, Math.Min(spacing, 2 * reach), reach)))
+                    {
+                        (double surface, double rock) = layer.Region.Profile.SampleContinuousLayers(checked(layer.RegionOriginX + x));
+                        int start = settings.Remix ? (int)surface + 100 : (int)rock + 20;
+                        int end = settings.Remix ? (int)rock : settings.Height - 220;
+                        if (end <= start) continue;
+                        ChunkRandomState key = new(settings.Seed, band);
+                        int y = key.HashRange(layer._version, 2, start, end);
+                        if (y + reach >= top && y - reach < top + layer.Geometry.Height) entries.Add((new Point(x, y), seed));
+                    }
                 sites.Add(owner, entries);
             }
             // 结构占地可能大于实际改格。即使没有图格裁片，保护矩形也必须按块登记。
@@ -81,7 +81,9 @@ internal static class StonePlacement
                         if (!marble && layer.Cell(center.X, center.Y).HasTile || !CanPlaceStone(layer, center)) continue;
                         int shapeSeed = key.HashRange(attempt, 2, 0, int.MaxValue);
                         layer.FrameSeed = shapeSeed;
-                        bounds.Add(anchor.X, place(layer, (center, shapeSeed)));
+                        Rectangle placed = place(layer, (center, shapeSeed));
+                        bounds.Add(anchor.X, placed);
+                        layer.PlacedStructures.Add((marble ? StructureType.MarbleCave : StructureType.GraniteCave, center.X, center.Y, placed));
                         break;
                     }
                 });

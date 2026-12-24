@@ -14,10 +14,12 @@ using Terraria.Localization;
 using Terraria.Map;
 using Terraria.ModLoader;
 using Terraria.UI;
+using Terraria.Utilities;
 using Terraria.WorldBuilding;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Biomes;
+using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
 using SavedOreTiers = Terraria.WorldGen.SavedOreTiers;
 
@@ -48,6 +50,12 @@ public sealed partial class InfiniteWorldSystem
 			IL_Main.UpdateTime_SpawnTownNPCs += PatchDungeonNpcRespawn;
 			IL_NPC.AI_007_TownEntities += PatchDungeonNpcHome;
 			On_TeleportPylonsSystem.DoesPositionHaveEnoughNPCs += CheckPylonHousing;
+			On_TeleportPylonsSystem.RequestImmediateUpdate += (orig, system) =>
+			{
+				orig(system);
+				if (!UsesRemoteWindowState && system == Main.PylonSystem && IsInfiniteWorld)
+					_pylonsDirty = true;
+			};
 			PylonBiomeOrig checkBiome = PylonLoader.ValidTeleportCheck_PreBiomeRequirements;
 			MonoModHooks.Add(checkBiome.Method, new PylonBiomeHook(CheckPylonBiome));
 			IL_NPC.AI_007_TownEntities += PatchAnglerSwimming;
@@ -56,10 +64,16 @@ public sealed partial class InfiniteWorldSystem
 			On_WorldGen.RandomizeBackgroundBasedOnPlayer += RandomizeBiomeBackground;
 			On_TreeTopsInfo.RandomizeTreeStyleBasedOnWorldPosition += RandomizeBiomeTree;
 			On_TreeTopsInfo.RandomizeTreeStyle += RandomizeBiomeTreeArea;
+			On_WorldFile.InternalSaveWorld += SaveWithStableLayout;
+			On_FileUtilities.Write += static (orig, path, data, length, cloud) =>
+				orig(!cloud && _savingWorld?.Files is WorldSavePair files ? files.Resolve(path, writing: true) : path, data, length, cloud);
+			On_FileUtilities.ReadAllBytes += static (orig, path, cloud) =>
+				orig(!cloud && _savingWorld?.Files is WorldSavePair files ? files.Resolve(path, writing: false) : path, cloud);
 			On_WorldFile.SaveWorldHeader += SaveUnprojectedHeader;
 			On_BackgroundChangeFlashInfo.ValueChanged += FlashBiomeBackground;
 			if (!Main.dedServ)
 			{
+				On_Main.DrawNPCHousesInUI += DrawTownRoster;
 				On_Main.DrawBG += DrawBiomeSurface;
 				On_Main.DrawBackground += DrawBiomeUnderground;
 				On_WorldGen.GetCommonTreeFoliageData += GetBiomeTreeFoliage;
@@ -72,6 +86,8 @@ public sealed partial class InfiniteWorldSystem
 			IL_NPC.SpawnNPC += PatchRemixSpawnRegions;
 			IL_NPC.SpawnSkeletron += PatchDungeonBossSource;
 
+			RegisterArmyHooks();
+			On_Main.DrawInvasionProgress += DrawLocalInvasion;
 			On_Main.StartInvasion += StartGlobalInvasion;
 			IL_Main.StartInvasion += PatchInvasionTarget;
 			IL_Main.UpdateInvasion_Inner += PatchInvasionTarget;
@@ -566,7 +582,7 @@ public sealed partial class InfiniteWorldSystem
 			&& (system._window!.ContainsGlobal(system._worldSpawnGlobalX, system._worldSpawnTileY)
 				|| (Main.netMode == NetmodeID.SinglePlayer && system.MoveWindowToContain(system._worldSpawnGlobalX, self)));
 		bool foundSafeSpawn = false;
-		if (projected && prepared is { IsBed: false } destination)
+		if (prepared is { IsBed: false } destination && system._window != null && system._window.ContainsGlobal(destination.Tile.X, destination.Tile.Y))
 		{
 			floorX = system._window!.ToLocalX(destination.Tile.X);
 			floorY = destination.Tile.Y;
@@ -670,11 +686,26 @@ public sealed partial class InfiniteWorldSystem
 		if (context == PlayerSpawnContext.SpawningIntoWorld)
 			system.PrepareServerJoinSpawn(self);
 		bool reviving = context == PlayerSpawnContext.ReviveFromDeath;
-		if (reviving && UsesRemoteWindowState && self.whoAmI == Main.myPlayer && !system.IsClientRespawnReady(infinitePlayer))
+		if (reviving && UsesRemoteWindowState && self.whoAmI == Main.myPlayer && !system.CanReviveClient(infinitePlayer))
 			return;
 
-		if (reviving && Main.netMode == NetmodeID.Server && infinitePlayer.PreparedRespawn is RespawnDestination destination)
+		// 单机没有网络应答。需要换窗时必须在进入原版 Spawn 之前完成，不能把保存期间的推迟当成床失效。
+		if (reviving && Main.netMode == NetmodeID.SinglePlayer && system._hasWorldSpawn && system._window != null)
 		{
+			GlobalTilePosition? bed = infinitePlayer.TryGetInfiniteBedSpawn(out long bedX, out int bedY) ? new(bedX, bedY) : null;
+			if (!system._window.ContainsGlobal(system._worldSpawnGlobalX, system._worldSpawnTileY) ||
+				bed.HasValue && !system._window.ContainsGlobal(bedX, bedY))
+			{
+				infinitePlayer.PreparedRespawn = system.PrepareHomeDestination(self, bed);
+				if (!infinitePlayer.PreparedRespawn.HasValue)
+					return;
+			}
+		}
+		else if (reviving && Main.netMode == NetmodeID.Server && self.dead)
+		{
+			if (infinitePlayer.PreparedRespawn is not RespawnDestination destination || system._window == null ||
+				!system._window.ContainsGlobal(destination.Tile.X, destination.Tile.Y))
+				return;
 			self.SpawnX = system._window!.ToLocalX(destination.Tile.X);
 			self.SpawnY = destination.Tile.Y;
 		}
@@ -693,8 +724,8 @@ public sealed partial class InfiniteWorldSystem
 			if (reviving)
 			{
 				infinitePlayer.PreparedRespawn = null;
-				infinitePlayer.AwaitingRespawn = false;
-				infinitePlayer.NextRespawnRequest = 0;
+				infinitePlayer.PendingRespawn = null;
+				infinitePlayer.LastRespawnSectionRequest = null;
 			}
 			if (context == PlayerSpawnContext.SpawningIntoWorld)
 			{
@@ -1147,6 +1178,7 @@ public sealed partial class InfiniteWorldMapSystem
 		{
 			_mapHooksRegistered = true;
 			On_Main.DrawMap += DrawMapDetour;
+			On_TeleportPylonsMapLayer.Draw += DrawPylonLayer;
 			IL_Main.DrawMap += PatchFullscreenViewport;
 			IL_NewMultiplayerClosePlayersOverlay.Draw += PatchTeamNames;
 			IL_LegacyMultiplayerClosePlayersOverlay.Draw += PatchTeamNames;

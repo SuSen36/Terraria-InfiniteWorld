@@ -21,7 +21,7 @@ public sealed class MarblePass : BiomePass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ApplyLayer(ctx, static layer => layer.BindStoneSites(PlaceMarble));
+        ApplyLayer(ctx, static layer => layer.BindStoneSites(PlaceMarble))?.ProjectStructures(ctx);
     }
 
     private static Rectangle PlaceMarble(PassLayer layer, (Point Center, int Seed) site)

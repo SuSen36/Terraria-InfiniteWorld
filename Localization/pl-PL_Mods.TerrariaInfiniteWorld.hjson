@@ -1,0 +1,8 @@
+UI: {
+	WorldSizeInfinite: Nieskończony
+	WorldDescriptionSizeInfinite: Stworzony do niekończącej się eksploracji i nieograniczonych zasobów.
+	WorldEvilBoth: Współistnienie
+	WorldDescriptionEvilBoth: Szkarłat i Zepsucie opanują twój świat jednocześnie.
+	PylonUnavailable: Pylon docelowy już nie istnieje.
+	PylonAreaNotReady: Obszar docelowy nie jest jeszcze gotowy. Spróbuj ponownie za chwilę.
+}

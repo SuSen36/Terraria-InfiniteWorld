@@ -138,10 +138,12 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 						if (!window.ContainsLocal(left, 0))
 							continue;
 						long globalX = window.ToGlobalX(left);
-						if (height - lastTop < ChunkHeight)
+						// Main.Map 是有限投影。重生换窗或 section 未到时，零亮度不代表玩家撤销了探索。
+						for (int top = 0; top < height; top += ChunkHeight)
 						{
-							MapChunk last = _tiles.GetValueOrDefault(_geometry.GetChunkCoord(globalX, lastTop), MapChunk.Empty);
-							last.Materialize().CopyTiles(tiles[(lastTop * ChunkWidth)..]);
+							ChunkCoord coord = _geometry.GetChunkCoord(globalX, top);
+							MapChunk stored = _tiles.GetValueOrDefault(coord, MapChunk.Empty);
+							stored.Materialize().CopyTiles(tiles.Slice(top * ChunkWidth, ChunkArea));
 						}
 
 						// 保持原投影按 X、再按 Y 的类型映射记录顺序。
@@ -150,8 +152,10 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 							for (int y = 0, key = x - left; y < height; y++, key += ChunkWidth)
 							{
 								MapTile tile = map[x, y];
-								tiles[key] = tile.Light == 0 ? default : new MapTileData(tile.Type, tile.Light, tile.Color);
-								if (tile.Light != 0 && tile.Type >= first && tile.Type < entries.Length)
+								if (tile.Light == 0)
+									continue;
+								tiles[key] = new MapTileData(tile.Type, tile.Light, tile.Color);
+								if (tile.Type >= first && tile.Type < entries.Length)
 									_typeMappings.TryAdd(tile.Type, entries[tile.Type]);
 							}
 						}
@@ -212,6 +216,8 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 			if (TryGetMapProjection(window, out int width, out int height))
 			{
 				WorldMap map = Main.Map!;
+				if (!window.IsContiguous && Mod.Logger.IsDebugEnabled)
+					Mod.Logger.Debug($"Player map projection (empty slots are unmapped): [{string.Join(",", window.Columns.ToArray())}]");
 				if (!alreadyCleared)
 					ClearWindowMap(width, height);
 				for (int left = 0; left < width; left += ChunkWidth)

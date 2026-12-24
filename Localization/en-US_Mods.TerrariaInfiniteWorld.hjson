@@ -1,6 +1,8 @@
 UI: {
 	WorldSizeInfinite: Infinite
 	WorldDescriptionSizeInfinite: Built for endless exploration and limitless resources.
-	WorldEvilBoth: Coexist
+	WorldEvilBoth: Both
 	WorldDescriptionEvilBoth: Crimson and Corruption will invade your world together.
+	PylonUnavailable: The destination pylon is no longer there.
+	PylonAreaNotReady: The destination area isn't ready yet. Try again in a moment.
 }

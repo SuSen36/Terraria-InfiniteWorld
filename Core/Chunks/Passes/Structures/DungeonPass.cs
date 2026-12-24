@@ -4578,7 +4578,7 @@ public sealed class DungeonPass : StructurePass
             }
             if (hanging) valid &= layer.Cell(x,y-1) is { HasTile: true, Inactive: false } ceiling && ceiling.TileType != layer._crackedType && SolidGenerationMaterial(ceiling.TileType);
             if (type == 136) valid &= anchor.WallType != 0 || layer.SolidCell(x-1,y) || layer.SolidCell(x+1,y) || layer.SolidCell(x,y+1);
-            if (valid && type == 88) valid = layer.ReserveHellDresser(left,top);
+            if (valid && type == 88) valid = UnderworldPass.ReserveHellDresser(layer, left,top);
             if (valid)
             {
                 if (type == 50) frameX = 18 * layer._random.Next(5);

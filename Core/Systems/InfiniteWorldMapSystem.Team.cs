@@ -18,7 +18,6 @@ public sealed partial class InfiniteWorldMapSystem
 	private const int PixelsPerFoot = 8;
 	private const int TeamLimitPixels = 100_000 * PixelsPerFoot;
 	private const int TeamDetailPixels = 8_400 * (int)TileSize;
-	private const int HeadRadius = 14;
 	private const int MarkerSpacing = 68;
 	private const int NamePlateInset = 48;
 	private static readonly Vector2 HeadHitOffset = new(4f, 2f);
@@ -65,8 +64,10 @@ public sealed partial class InfiniteWorldMapSystem
 
 	private readonly record struct TeamMarker(Player Target, TeamOffset Offset, Vector2 Center)
 	{
-		internal Vector2 Place(List<TeamMarker> markers, Rectangle bounds)
+		internal Vector2 Place(InfiniteWorldMapSystem map, Rectangle bounds)
 		{
+			List<TeamMarker> markers = map._followFullscreenPlayer ? map._mapMarkers : map._screenMarkers;
+			int pylons = map._followFullscreenPlayer ? map._edgePylons.Count : 0;
 			Vector2 extent = new Vector2(bounds.Width, bounds.Height) * 0.5f;
 			Vector2 middle = new Vector2(bounds.X, bounds.Y) + extent;
 			Vector2 ray = Center - middle;
@@ -76,16 +77,24 @@ public sealed partial class InfiniteWorldMapSystem
 			// 同方向的队友沿边缘错开，头像和命中框始终共用最终位置。
 			bool vertical = ratio.X >= ratio.Y;
 			Vector2 step = vertical ? Vector2.UnitY : Vector2.UnitX;
-			for (int attempt = 0; attempt <= 2 * markers.Count; attempt++)
+			// 晶塔先于头像接收点击。优先沿同一条边错开，整列占满时才让头像向内退一格。
+			int slots = 2 * (markers.Count + pylons) + 1;
+			float inward = Math.Clamp(middle.X - edge.X, -PylonPitch, PylonPitch);
+			int attempts = pylons == 0 ? slots : slots * 2;
+			for (int attempt = 0; attempt < attempts; attempt++)
 			{
-				int slot = (attempt + 1) / 2 * (attempt % 2 == 0 ? -1 : 1);
+				int index = attempt % slots;
+				int slot = (index + 1) / 2 * (index % 2 == 0 ? -1 : 1);
 				Vector2 point = edge + step * (slot * MarkerSpacing);
+				if (attempt >= slots)
+					point.X += inward;
 				if (Math.Abs(point.X - middle.X) > extent.X || Math.Abs(point.Y - middle.Y) > extent.Y)
 					continue;
 				bool taken = false;
 				foreach (TeamMarker other in markers)
 					taken |= Vector2.DistanceSquared(other.Center, point) < MarkerSpacing * MarkerSpacing;
-				if (taken) continue;
+				if (taken || pylons != 0 && map.OverlapsEdgePylon(point))
+					continue;
 				edge = point;
 				break;
 			}
@@ -95,7 +104,7 @@ public sealed partial class InfiniteWorldMapSystem
 
 		internal void DrawLabels(Rectangle bounds)
 		{
-			if (bounds.Height >= 2 * NamePlateInset && bounds.Width >= 2 * HeadRadius + 4)
+			if (bounds.Height >= 2 * NamePlateInset && bounds.Width >= 2 * MapMarkerRadius + 4)
 			{
 				int feet = (int)(Math.Sqrt(Offset.Squared) / PixelsPerFoot);
 				string distance = Language.GetTextValue("GameUI.PlayerDistance", feet);
@@ -162,7 +171,7 @@ public sealed partial class InfiniteWorldMapSystem
 			{
 				if (TeamOffset.Resolve(window, target) is not { SameSegment: false, Visible: true } offset) continue;
 				Vector2 direction = new((float)offset.X, (float)offset.Y * Main.LocalPlayer.gravDir);
-				new TeamMarker(target, offset, Main.ScreenSize.ToVector2() * 0.5f + direction).Place(_screenMarkers, screen);
+				new TeamMarker(target, offset, Main.ScreenSize.ToVector2() * 0.5f + direction).Place(this, screen);
 			}
 			if (_screenMarkers.Count != 0)
 				layers.Insert(index + 1, _teamNamesLayer ??= new LegacyGameInterfaceLayer("TerrariaInfiniteWorld: Remote teammates", () =>
@@ -185,15 +194,14 @@ public sealed partial class InfiniteWorldMapSystem
 		{
 			_blockWormhole = !offset.Projected || Main.LocalPlayer.dead || ModContent.GetInstance<InfiniteWorldSystem>().LayoutInputSuspended;
 			// DrawMap 的命中框中心相对绘制原点偏移固定屏幕像素，只有半径随 UI 缩放。
-			Rectangle bounds = _teamMapBounds;
-			bounds.Inflate(-HeadRadius, -HeadRadius);
+			Rectangle bounds = _mapMarkerBounds;
 			Vector2 center = (head + HeadHitOffset) / Main.UIScale;
 			bool inside = center.X >= bounds.Left && center.X <= bounds.Right && center.Y >= bounds.Top && center.Y <= bounds.Bottom;
 			_hideTeamHead = !offset.Visible || bounds.Width < 0 || bounds.Height < 0;
-			if (!_hideTeamHead && (!offset.SameSegment || !inside))
+			if (!_hideTeamHead && (!offset.SameSegment || !inside || OverlapsEdgePylon(center)))
 			{
 				Vector2 ray = offset.SameSegment ? center : bounds.Center.ToVector2() + new Vector2((float)offset.X, (float)offset.Y);
-				head = new TeamMarker(target, offset, ray).Place(_mapMarkers, bounds) * Main.UIScale - HeadHitOffset;
+				head = new TeamMarker(target, offset, ray).Place(this, bounds) * Main.UIScale - HeadHitOffset;
 			}
 		}
 		return head;
@@ -205,6 +213,7 @@ public sealed partial class InfiniteWorldMapSystem
 		{
 			foreach (TeamMarker marker in _mapMarkers)
 				marker.DrawLabels(_teamMapBounds);
+			DrawEdgePylons(ref mouseText);
 		}
 	}
 }

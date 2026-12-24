@@ -124,9 +124,9 @@ internal static class UnderworldTerrain
             platform.HasTile = true;
             platform.TileType = TileID.Platforms;
             if (inputLayer._settings.StructureRules.BlocksWaterDrawing(platform.TileType)) inputLayer.SquareWallFrame(x, y);
-            inputLayer.FrameHellSquare(x, y);
+            UnderworldPass.FrameHellSquare(inputLayer, x, y);
         }
-        else inputLayer.PlaceHellFortDoor((x, y), style);
+        else UnderworldPass.PlaceHellFortDoor(inputLayer, (x, y), style);
     }
 
     internal static void SettleWaterAt(this PassLayer inputLayer, int originX, int originY)

@@ -21,9 +21,6 @@ public sealed class JungleTemplePass : StructurePass
 		internal Candidate Site { get; init; }
 		internal Rectangle Footprint { get; init; }
 		internal Result? Next { get; init; }
-		internal bool CoordinateInput { get; init; }
-		internal Dictionary<ChunkCoord, (int Index, TileSnapshot Tile)[]>? ShellEdits { get; init; }
-		internal Dictionary<ChunkCoord, (int Index, TileSnapshot Tile)[]>? FurnishingEdits { get; set; }
 	}
 
 	internal enum Observation
@@ -63,15 +60,9 @@ public sealed class JungleTemplePass : StructurePass
 	private readonly int _regionalVersion;
 
 
-	internal readonly record struct Candidate(GlobalTilePosition Anchor, int LayoutSeed, Rectangle RelativeFootprint)
-	{
-		internal Int128 Left => (Int128)Anchor.X + RelativeFootprint.Left;
-		internal Int128 Right => (Int128)Anchor.X + RelativeFootprint.Right;
-		internal int Top => Anchor.Y + RelativeFootprint.Top;
-		internal int Bottom => Anchor.Y + RelativeFootprint.Bottom;
-	}
+	internal readonly record struct Candidate(GlobalTilePosition Anchor, int LayoutSeed, Rectangle RelativeFootprint);
 
-	private sealed record SourceInput(TerrainProfile Profile, double Surface, long Left, int Seed, bool CoordinateInput, Result? Temple);
+	private sealed record SourceInput(double Surface, long Left, int Seed);
 
 	// 这里的局部坐标仅用于母本工具函数，不是投影视图。只借用相交全局 owner 的前态。
 	private sealed class SourceField(PassLayer layer, SourceInput input) : PassLayer(layer, layer._version, -1, layer.Contract, new Random(input.Seed))
@@ -83,42 +74,18 @@ public sealed class JungleTemplePass : StructurePass
 			long x = checked(input.Left + _geometry.GetChunkStartX(key));
 			int y = _geometry.GetChunkStartY(key);
 			JungleBlock isolated = new();
-			if (input.CoordinateInput)
+			long localX = checked(x - layer.RegionOriginX);
+			if (localX < 0 || localX + _geometry.Width > _settings.Width)
+				throw new InvalidOperationException($"Temple input {key} outside jungle source {layer.RegionOriginX}.");
+			if (_version == ChunkGenerator.RegionalJungleTempleVersion)
 			{
-				TerrainProfile profile = input.Profile;
-				for (int dx = 0; dx < _geometry.Width; dx++)
-				{
-					long globalX = checked(x + dx);
-					int surface = profile.GetSurfaceYInt(globalX);
-					int rock = profile.GetRockLayerYInt(globalX);
-					bool jungle = profile.ClimateAt(globalX).Type == BiomeType.Jungle;
-					for (int dy = 0; dy < _geometry.Height; dy++)
-					{
-						int row = y + dy;
-						ref TileSnapshot tile = ref isolated.Tiles[dx * _geometry.Height + dy];
-						tile.HasTile = row >= surface && row < _settings.Height;
-						tile.TileType = !tile.HasTile ? (ushort)0 : jungle ? (ushort)TileID.Mud : row < rock ? (ushort)TileID.Dirt : (ushort)TileID.Stone;
-						tile.FrameX = tile.FrameY = -1;
-					}
-				}
-				if (input.Temple?.ShellEdits?.TryGetValue(key, out (int Index, TileSnapshot Tile)[]? shell) == true)
-					foreach ((int index, TileSnapshot tile) in shell) isolated.Tiles[index] = tile;
-				if (input.Temple?.FurnishingEdits?.TryGetValue(key, out (int Index, TileSnapshot Tile)[]? furnishings) == true)
-					foreach ((int index, TileSnapshot tile) in furnishings) isolated.Tiles[index] = tile;
+				ChunkCoord center = new(TargetSlot / _rows + (input.Left - layer.RegionOriginX) / _geometry.Width, TargetSlot % _rows);
+				layer.ReadTempleInput(center, _geometry.GetChunkCoord(localX, y)).CopyTo(isolated.Tiles);
 			}
 			else
 			{
-				int localX = ChunkGeometry.FloorMod(x, _settings.Width);
-				if (_version == ChunkGenerator.RegionalJungleTempleVersion)
-				{
-					ChunkCoord center = new(TargetSlot / _rows + (input.Left - layer.RegionOriginX) / _geometry.Width, TargetSlot % _rows);
-					layer.ReadTempleInput(center, _geometry.GetChunkCoord(localX, y)).CopyTo(isolated.Tiles);
-				}
-				else
-				{
-					for (int dx = 0; dx < _geometry.Width; dx++)
-						layer.ReadStoneColumn(localX + dx, y, _geometry.Height).CopyTo(isolated.Tiles.AsSpan(dx * _geometry.Height));
-				}
+				for (int dx = 0; dx < _geometry.Width; dx++)
+					layer.ReadStoneColumn((int)localX + dx, y, _geometry.Height).CopyTo(isolated.Tiles.AsSpan(dx * _geometry.Height));
 			}
 			if (TargetSlot >= 0) isolated.IsTrial = true;
 			LoadedSlots.Add(checked((int)key.X * _rows + key.Y));
@@ -165,7 +132,6 @@ public sealed class JungleTemplePass : StructurePass
 			bounds.Offset(-shift, 0);
 			Point altar = new(temple.Altar.X - shift, temple.Altar.Y);
 			FurnishTemple(this, (new Result(bounds, temple.Rooms, altar), true));
-			if (temple.CoordinateInput) temple.FurnishingEdits = CaptureEdits();
 			Commit(layer);
 		}
 
@@ -222,7 +188,6 @@ public sealed class JungleTemplePass : StructurePass
 	}
 
 	private readonly record struct RoomLayout(Rectangle[] Rooms, int InitialDirection, int Direction);
-	private const int SaltPhase = 0x54504853;
 	private const int LayoutBorder = 64;
 	internal const int FurnishingReadBorder = 80;
 	private const int FurnishingAttempts = 10000;
@@ -274,81 +239,94 @@ public sealed class JungleTemplePass : StructurePass
 		return result;
 	}
 
-	// 独立于活动视图和旧区域边界。每条采样带权重为 8400 / 8400；带内丛林段按有效列数分摊。
-	internal static long CandidateBandAt(int seed, long globalX)
+	// 和蜂巢共用丛林来源。气候分段只描述地表背景，不能证明地下房间所在位置是丛林。
+	private static Candidate? ResolveCandidate(PassLayer layer, List<Rectangle> occupied)
 	{
-		int phase = new ChunkRandomState(seed, 0).HashRange(0, SaltPhase, 0, AnchorSpacingTiles);
-		long band = ChunkGeometry.FloorDiv(globalX, AnchorSpacingTiles);
-		if (ChunkGeometry.FloorMod(globalX, AnchorSpacingTiles) < phase) band--;
-		return band;
-	}
-
-	internal static Candidate? ResolveCandidate(TerrainProfile profile, long band)
-	{
-		TerrainRegionSettings settings = profile.Regions ?? throw new InvalidOperationException("Missing temple source settings.");
-		int phase = new ChunkRandomState(settings.Seed, 0).HashRange(0, SaltPhase, 0, AnchorSpacingTiles);
-		Int128 start = (Int128)band * AnchorSpacingTiles + phase;
-		Int128 end = Int128.Min(start + AnchorSpacingTiles, (Int128)long.MaxValue + 1);
-		List<(long Start, int Length)> jungleRuns = new();
-		int jungleColumns = 0;
-		Int128 scanStart = Int128.Max(start, long.MinValue);
-		Int128 scanEnd = end;
-		// 空带的权重转给附近的真实丛林，不因旧区或活动视图边界取消候选。
-		for (int pass = 0; pass < 2 && jungleColumns == 0; pass++)
+		RegionalTerrain region = layer.Region;
+		TerrainRegionSettings settings = region.Settings;
+		BiomeLayout jungle = region.Layout;
+		long origin = checked(layer.RegionOriginX + jungle.Jungle);
+		ChunkRandomState seeds = new(settings.Seed, origin);
+		Candidate? site = null;
+		for (int attempt = 0; attempt < TempleAttempts && !site.HasValue; attempt++)
 		{
-			for (Int128 cursor = scanStart; cursor < scanEnd;)
-			{
-				BiomeSegment climate = profile.ClimateAt((long)cursor);
-				int remaining = BiomeStream.RegionWidth - ChunkGeometry.FloorMod((long)cursor, BiomeStream.RegionWidth);
-				Int128 cellEnd = Int128.Min(scanEnd, cursor + remaining);
-				Int128 next = Int128.Min(cellEnd, (Int128)climate.StartX + climate.Width);
-				if (next <= cursor) next = cellEnd;
-				if (climate.Type == BiomeType.Jungle)
-				{
-					int length = checked((int)(next - cursor));
-					jungleRuns.Add(((long)cursor, length));
-					jungleColumns += length;
-				}
-				cursor = next;
-			}
-			int handoff = settings.Width + BiomeStream.RegionWidth;
-			scanStart = Int128.Max(start - handoff, long.MinValue);
-			scanEnd = Int128.Min(end + handoff, (Int128)long.MaxValue + 1);
-		}
-		Candidate? result = null;
-		ChunkRandomState seeds = new(settings.Seed, band);
-		for (int attempt = 0; attempt < TempleAttempts && jungleColumns != 0; attempt++)
-		{
-			int pick = seeds.HashRange(attempt, SaltAnchorX, 0, jungleColumns);
-			long globalX = 0;
-			foreach ((long first, int length) in jungleRuns)
-			{
-				if (pick < length)
-				{
-					globalX = checked(first + pick);
-					break;
-				}
-				pick -= length;
-			}
-
-			int seed = new ChunkRandomState(settings.Seed, globalX).HashRange(attempt, SaltLayout, 0, int.MaxValue);
+			int seed = seeds.HashRange(attempt, SaltLayout, 0, int.MaxValue);
 			RoomLayout layout = PlanRooms(new Random(seed), (Point.Empty, settings, true));
 			if (layout.Rooms.Length == 0) continue;
 			Rectangle bounds = new(0, 0, 1, 1);
 			foreach (Rectangle room in layout.Rooms) bounds = Rectangle.Union(bounds, room);
 			Rectangle footprint = Rectangle.Inflate(bounds, LayoutBorder, LayoutBorder);
-			if ((Int128)globalX + footprint.Left < long.MinValue || (Int128)globalX + footprint.Right - 1 > long.MaxValue) continue;
-			int requiredSide = Math.Max(-footprint.Left, footprint.Right) + FurnishingReadBorder + ChunkGeometry.DefaultWidth;
-			if (requiredSide >= settings.Width / 2) continue;
-			int rock = profile.GetRockLayerYInt(globalX);
-			int top = Math.Max(rock, 5 - footprint.Top);
+			int reach = Math.Max(-footprint.Left, footprint.Right) + FurnishingReadBorder;
+			if (reach > layer.SourceRadius!.Value.X * layer.Geometry.Width) continue;
+			int left = Math.Max(jungle.Jungle - jungle.JungleRadius, FurnishingReadBorder) - footprint.Left;
+			int right = Math.Min(jungle.Jungle + jungle.JungleRadius, settings.Width - FurnishingReadBorder) - footprint.Right;
+			int top = Math.Max(region.WorldLayers.Rock, 5 - footprint.Top);
 			int bottom = Math.Min(settings.Height - 501, settings.Height - LayoutBorder - footprint.Bottom);
-			if (top > bottom) continue;
-			int y = seeds.HashRange(attempt, SaltAnchorY, top, bottom + 1);
-			result = new Candidate(new GlobalTilePosition(globalX, y), seed, footprint);
-			break;
+			if (left > right || top > bottom) continue;
+			Rectangle search = Rectangle.FromLTRB(left, top, right + 1, bottom + 1);
+			site = FindJungleAnchor(layer, (search, footprint, layout.Rooms, seed, occupied));
 		}
-		return result;
+		return site;
+	}
+
+	private static Candidate? FindJungleAnchor(PassLayer layer, (Rectangle Search, Rectangle Footprint, Rectangle[] Rooms, int Seed, List<Rectangle> Occupied) plan)
+	{
+		ChunkRandomState random = new(plan.Seed, layer.RegionOriginX);
+		ChunkGeometry geometry = layer.Geometry;
+		Candidate? site = null;
+		ChunkCoord? prior = null;
+		ReadOnlySpan<TileSnapshot> page = default;
+		for (int trial = 0; trial < AnchorAttempts; trial++)
+		{
+			int x = random.HashRange(trial, SaltAnchorX, plan.Search.Left, plan.Search.Right);
+			int y = random.HashRange(trial, SaltAnchorY, plan.Search.Top, plan.Search.Bottom);
+			Rectangle bounds = plan.Footprint;
+			bounds.Offset(x, y);
+			bool occupied = false;
+			foreach (Rectangle area in plan.Occupied) occupied |= bounds.IntersectsWith(area);
+			if (occupied) continue;
+			ChunkCoord owner = geometry.GetChunkCoord(x, y);
+			if (prior != owner)
+			{
+				page = layer.ReadTempleInput(owner, owner);
+				prior = owner;
+			}
+			ref readonly TileSnapshot tile = ref page[geometry.GetLocalX(x) * geometry.Height + geometry.GetLocalY(y)];
+			if (!tile.HasTile || tile.Inactive || tile.TileType is not (TileID.JungleGrass or TileID.Mud)) continue;
+			bool grass = tile.TileType == TileID.JungleGrass;
+			if (!grass && site.HasValue) continue;
+			if (!RoomsInJungle(layer, (new Point(x, y), plan.Rooms))) continue;
+			// 母本优先落在丛林草上。草不足时只接受通过同一主体检查的泥块，不回退到任意空位。
+			site = new Candidate(new GlobalTilePosition(checked(layer.RegionOriginX + x), y), plan.Seed, plan.Footprint);
+			if (grass) break;
+		}
+		return site;
+	}
+
+	private static bool RoomsInJungle(PassLayer layer, (Point Anchor, Rectangle[] Rooms) layout)
+	{
+		ChunkGeometry geometry = layer.Geometry;
+		ChunkCoord owner = geometry.GetChunkCoord(layout.Anchor.X, layout.Anchor.Y);
+		ChunkCoord? prior = null;
+		ReadOnlySpan<TileSnapshot> page = default;
+		int solid = 0, jungle = 0;
+		// 房间沿入口向侧下方延伸；按房间取样而非仅检查入口。沿用蜂巢的实心块中丛林占比。
+		foreach (Rectangle room in layout.Rooms)
+		{
+			int x = layout.Anchor.X + room.Left + room.Width / 2;
+			int y = layout.Anchor.Y + room.Top + room.Height / 2;
+			ChunkCoord key = geometry.GetChunkCoord(x, y);
+			if (prior != key)
+			{
+				page = layer.ReadTempleInput(owner, key);
+				prior = key;
+			}
+			ref readonly TileSnapshot tile = ref page[geometry.GetLocalX(x) * geometry.Height + geometry.GetLocalY(y)];
+			if (!tile.HasTile || tile.Inactive || !IsJunglePassBlock(tile.TileType)) continue;
+			solid++;
+			if (tile.TileType is TileID.Mud or TileID.JungleGrass) jungle++;
+		}
+		return solid * 2 >= layout.Rooms.Length && jungle * 4 >= solid * 3;
 	}
 
 	public override void Apply(ChunkGenContext ctx)
@@ -359,44 +337,6 @@ public sealed class JungleTemplePass : StructurePass
 		PassLayer layer;
 		lock (region.GenerationLock)
 		{
-			List<(Candidate Site, bool Crosses)>? sites = null;
-			if ((_observation == Observation.Shell) && region[version] == null)
-			{
-				int width = region.Settings.Width;
-				Int128 left = (Int128)ctx.ChunkStartX - ctx.RegionStartX;
-				Int128 right = left + width;
-				int reach = width / 2;
-				int handoff = width + BiomeStream.RegionWidth;
-				long first = CandidateBandAt(ctx.Seed, (long)Int128.Max(long.MinValue, left - 3 * reach - handoff));
-				long last = CandidateBandAt(ctx.Seed, (long)Int128.Min(long.MaxValue, right - 1 + 3 * reach + handoff));
-				sites = new();
-				HashSet<Candidate> crossingCandidates = new();
-				HashSet<Candidate> containedCandidates = new();
-				List<Candidate> crossings = new();
-				for (long band = first; band <= last; band++)
-				{
-					if (ResolveCandidate(ctx.TerrainProfile, band) is not { } candidate) continue;
-					Int128 sourceStart = (Int128)ChunkGeometry.FloorDiv(candidate.Anchor.X, width) * width;
-					bool crosses = candidate.Left - FurnishingReadBorder < sourceStart || candidate.Right + FurnishingReadBorder > sourceStart + width;
-					if (crosses && crossingCandidates.Add(candidate)) crossings.Add(candidate);
-					if (!crosses && candidate.Right > left && candidate.Left < right && containedCandidates.Add(candidate)) sites.Add((candidate, false));
-				}
-				sites.Sort(static (a, b) => (b.Site.LayoutSeed, b.Site.Anchor.X, b.Site.Anchor.Y).CompareTo((a.Site.LayoutSeed, a.Site.Anchor.X, a.Site.Anchor.Y)));
-				// 跨界候选只和直接相交者比优先级，不沿冲突链向外推进；两侧使用同一判决。
-				foreach (Candidate candidate in crossings)
-				{
-					if (candidate.Right <= left || candidate.Left >= right) continue;
-					bool blocked = false;
-					foreach (Candidate other in crossings)
-					{
-						if (other.Left >= candidate.Right || other.Right <= candidate.Left || other.Top >= candidate.Bottom || other.Bottom <= candidate.Top) continue;
-						blocked = (other.LayoutSeed, other.Anchor.X, other.Anchor.Y).CompareTo((candidate.LayoutSeed, candidate.Anchor.X, candidate.Anchor.Y)) > 0;
-						if (blocked) break;
-					}
-					if (!blocked) sites.Add((candidate, true));
-				}
-			}
-
 			List<(Result Temple, SourceInput Source)>? replays = null;
 			if ((_observation != Observation.Shell) && region[version] == null)
 			{
@@ -407,7 +347,7 @@ public sealed class JungleTemplePass : StructurePass
 					long sourceLeft = checked(ctx.Geometry.GetChunkStartX(ctx.Geometry.GetChunkCoord(site.X, 0)) -
 						region.Settings.Width / (2 * ctx.Geometry.Width) * ctx.Geometry.Width);
 					int seed = new ChunkRandomState(ctx.Seed, site.X).HashRange(site.Y, SaltLayout + version, 0, int.MaxValue);
-					replays.Add((temple, new SourceInput(ctx.TerrainProfile, ctx.WorldSurfaceBase, sourceLeft, seed, temple.CoordinateInput, temple)));
+					replays.Add((temple, new SourceInput(ctx.WorldSurfaceBase, sourceLeft, seed)));
 				}
 			}
 
@@ -446,7 +386,7 @@ public sealed class JungleTemplePass : StructurePass
 			else if (!layer.Published)
 			{
 				long left = layer.RegionOriginX;
-				if (sites != null)
+				if (_observation == Observation.Shell)
 				{
 					Dictionary<ChunkCoord, List<(int Index, TileSnapshot Tile)[]>> shells = new();
 					List<Rectangle> occupiedAreas = new();
@@ -455,63 +395,11 @@ public sealed class JungleTemplePass : StructurePass
 						if (prior._version >= version) break;
 						if (prior.ExistingStructures.Count > 0) occupiedAreas.AddRange(prior.ExistingStructures);
 					}
-					foreach ((Candidate crossing, bool crosses) in sites)
+					if (ResolveCandidate(layer, occupiedAreas) is Candidate site)
 					{
-						if (!crosses) continue;
-						Rectangle reserved = crossing.RelativeFootprint;
-						reserved.Offset(checked((int)((Int128)crossing.Anchor.X - left)), crossing.Anchor.Y);
-						occupiedAreas.Add(reserved);
-					}
-					foreach ((Candidate candidate, bool coordinateInput) in sites)
-					{
-						Candidate site = candidate;
-						if (!coordinateInput)
-						{
-							// 保留同一布局和丛林来源，按尝试号选择未占用的丛林草落点。
-							BiomeSegment segment = ctx.TerrainProfile.ClimateAt(site.Anchor.X);
-							ChunkRandomState random = new(region.Settings.Seed, site.Anchor.X);
-							int top = Math.Max((int)ctx.RockLayerBase, 5 - site.RelativeFootprint.Top);
-							int bottom = Math.Min(region.Settings.Height - 500, region.Settings.Height - LayoutBorder - site.RelativeFootprint.Bottom + 1);
-							Candidate? available = null;
-							ChunkCoord center = ctx.Geometry.GetChunkCoord(checked(site.Anchor.X - left), site.Anchor.Y);
-							ChunkCoord? prior = null;
-							ReadOnlySpan<TileSnapshot> page = default;
-							for (int trial = 0; trial < AnchorAttempts && top < bottom; trial++)
-							{
-								long x = trial == 0 ? site.Anchor.X : segment.StartX + random.HashRange(trial, SaltAnchorX, 0, segment.Width);
-								int y = trial == 0 ? site.Anchor.Y : random.HashRange(trial, SaltAnchorY, top, bottom);
-								Candidate attempt = site with { Anchor = new GlobalTilePosition(x, y) };
-								if (attempt.Left - FurnishingReadBorder < left || attempt.Right + FurnishingReadBorder > (Int128)left + region.Settings.Width) continue;
-								bool occupied = false;
-								Rectangle boundsAtAnchor = attempt.RelativeFootprint;
-								boundsAtAnchor.Offset(checked((int)(x - left)), y);
-								foreach (Rectangle area in occupiedAreas)
-								{
-									occupied = boundsAtAnchor.IntersectsWith(area);
-									if (occupied) break;
-								}
-								if (occupied) continue;
-								available ??= attempt;
-								ChunkCoord key = ctx.Geometry.GetChunkCoord(checked(x - left), y);
-								if (prior != key)
-								{
-									page = layer.ReadTempleInput(center, key);
-									prior = key;
-								}
-								TileSnapshot tile = page[ctx.Geometry.GetLocalX(x) * ctx.Geometry.Height + ctx.Geometry.GetLocalY(y)];
-								if (!tile.HasTile || tile.TileType != TileID.JungleGrass) continue;
-								available = attempt;
-								break;
-							}
-							if (!available.HasValue) continue;
-							site = available.Value;
-							Rectangle reserved = site.RelativeFootprint;
-							reserved.Offset(checked((int)(site.Anchor.X - left)), site.Anchor.Y);
-							occupiedAreas.Add(reserved);
-						}
 						long sourceLeft = checked(ctx.Geometry.GetChunkStartX(ctx.Geometry.GetChunkCoord(site.Anchor.X, 0)) -
 							layer._settings.Width / (2 * ctx.Geometry.Width) * ctx.Geometry.Width);
-						SourceField source = new(layer, new SourceInput(ctx.TerrainProfile, ctx.WorldSurfaceBase, sourceLeft, site.LayoutSeed, coordinateInput, null));
+						SourceField source = new(layer, new SourceInput(ctx.WorldSurfaceBase, sourceLeft, site.LayoutSeed));
 						Point anchor = new(checked((int)(site.Anchor.X - sourceLeft)), site.Anchor.Y);
 						source.DrawShell(anchor, site.RelativeFootprint);
 						Result temple = source.Temple ?? throw new InvalidOperationException("Missing source temple layout.");
@@ -539,8 +427,7 @@ public sealed class JungleTemplePass : StructurePass
 						footprint.Offset(shift, 0);
 						layer.Temple = new Result(bounds, temple.Rooms, new Point(temple.Altar.X + shift, temple.Altar.Y))
 						{
-							Site = site, Footprint = footprint, Next = layer.Temple, CoordinateInput = coordinateInput,
-							ShellEdits = coordinateInput ? edits : null
+							Site = site, Footprint = footprint, Next = layer.Temple
 						};
 						Rectangle areaInRegion = Rectangle.Intersect(Rectangle.Union(bounds, footprint), new Rectangle(0, 0, layer._settings.Width, layer._settings.Height));
 						if (areaInRegion.Width > 0 && areaInRegion.Height > 0) layer.Structures.Add(areaInRegion);

@@ -48,16 +48,22 @@ public sealed partial class InfiniteWorldSystem
 		return range;
 	}
 
-	private void AdvanceServerJoins()
+	private void AdvanceServerPlacements()
 	{
 		_joinRequests.Clear();
 		_joinChunks.Clear();
 		for (int i = 0; i < Main.maxPlayers; i++)
 		{
 			Player player = Main.player[i];
-			if (!player.active || player.dead)
+			if (!player.active)
 				continue;
 			InfiniteWorldPlayer peer = player.GetModPlayer<InfiniteWorldPlayer>();
+			if (player.dead)
+			{
+				if (peer.PendingRespawn.HasValue)
+					AdvanceServerRespawn(peer);
+				continue;
+			}
 			RemoteClient client = Netplay.Clients[i];
 			if (peer.AwaitingRestoreAck && !peer.JoinPlaced && peer.JoinTarget.HasValue &&
 				client.State == PlayingState && !client.PendingTermination && client.IsConnected())
@@ -107,7 +113,7 @@ public sealed partial class InfiniteWorldSystem
 		if (center is long x)
 		{
 			GlobalRange preferred = _geometry.GetPreloadColumns(x, window.Width);
-			ActiveWindow? next = SharedWindowLayoutPlanner.Plan(window, required, preferred);
+			ActiveWindow? next = new SharedWindowLayoutPlanner(window).Plan(required, preferred);
 			if (next != null && CanApplySharedLayout(next, relocating) && CollectJoinChunks(next))
 				ExecuteChunkAlignedWindowMove(next, relocating);
 		}

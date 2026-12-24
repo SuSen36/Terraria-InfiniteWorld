@@ -1,0 +1,8 @@
+UI: {
+	WorldSizeInfinite: Infinito
+	WorldDescriptionSizeInfinite: Un mondo da esplorare senza fine, con risorse illimitate.
+	WorldEvilBoth: Coesistenza
+	WorldDescriptionEvilBoth: Cremisi e Corruzione invaderanno entrambi il tuo mondo.
+	PylonUnavailable: Il portale di destinazione non esiste più.
+	PylonAreaNotReady: La zona di destinazione non è ancora pronta. Riprova tra poco.
+}

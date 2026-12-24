@@ -80,7 +80,7 @@ public sealed class StalacPass : ChunkGenPass
                                     : index.Has(FinalMask.Sapling, x, y) || index.Has(FinalMask.GemGround, x, y)) &&
                                 !Has(FinalMask.Water, (x, y - 1)))
                             {
-                                input.GrowShimmerTree((ushort)source.HashRange(y, TreeType, 583, 590), x, y);
+                                ShimmerPass.GrowShimmerTree(input, (ushort)source.HashRange(y, TreeType, 583, 590), x, y);
                             }
                             if (source.HashRange(y, TightChance, 0, 5) != 0) continue;
                         }

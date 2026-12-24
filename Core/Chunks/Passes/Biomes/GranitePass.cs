@@ -23,7 +23,7 @@ public sealed class GranitePass : BiomePass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ApplyLayer(ctx, static layer => layer.BindStoneSites(PlaceGranite));
+        ApplyLayer(ctx, static layer => layer.BindStoneSites(PlaceGranite))?.ProjectStructures(ctx);
     }
 
     private struct Magma(bool solid)

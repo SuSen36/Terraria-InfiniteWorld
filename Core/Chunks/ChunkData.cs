@@ -46,6 +46,9 @@ public enum StructureType
     Hive = 7,
 	CaveHouse = 8,
 	MahoganyTree = 9,
+    Shimmer = 10,
+    MarbleCave = 11,
+    GraniteCave = 12,
     Custom = 255
 }
 

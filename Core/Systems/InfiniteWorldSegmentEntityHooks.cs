@@ -23,7 +23,19 @@ public sealed class InfiniteWorldSegmentProjectile : GlobalProjectile
 
 public sealed class InfiniteWorldSegmentNpc : GlobalNPC
 {
-	public override void OnSpawn(NPC npc, IEntitySource source) => ModContent.GetInstance<InfiniteWorldSystem>().ConstrainUpdatingEntity(npc, source);
+	public override bool InstancePerEntity => true;
+	internal long? ArmyTarget { get; set; }
+	internal NPC SpawnParent { get; private set; }
+	internal bool Suspended { get; set; }
+
+	public override void OnSpawn(NPC npc, IEntitySource source)
+	{
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (system.IsInfiniteWorld && npc.ModNPC != null && source is EntitySource_Parent { Entity: NPC parent })
+			SpawnParent = parent;
+		system.ConstrainUpdatingEntity(npc, source);
+		system.BindArmyNpc(npc);
+	}
 
 	public override void PostAI(NPC npc) => ModContent.GetInstance<InfiniteWorldSystem>().ConstrainUpdatingEntity(npc);
 

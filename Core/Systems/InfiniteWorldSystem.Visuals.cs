@@ -54,7 +54,28 @@ public sealed partial class InfiniteWorldSystem
 	// 自动保存可以从另一线程读取原版字段。只与世界头互斥，不阻塞整次世界保存。
 	private int SaveUnprojectedHeader(On_WorldFile.orig_SaveWorldHeader orig, BinaryWriter writer)
 	{
-		lock (_visualEdits) return orig(writer);
+		int result;
+		lock (_visualEdits)
+		{
+			// 只在写世界头时投影；出生区在窗外时，保留原版用于进服的临时位置。
+			if (_savingWorld is WorldSaveCapture save && save.Layout.ContainsGlobal(save.Spawn.X, save.Spawn.Y))
+			{
+				(int x, int y) = (Main.spawnTileX, Main.spawnTileY);
+				try
+				{
+					Main.spawnTileX = save.Layout.ToLocalX(save.Spawn.X);
+					Main.spawnTileY = save.Spawn.Y;
+					result = orig(writer);
+				}
+				finally
+				{
+					(Main.spawnTileX, Main.spawnTileY) = (x, y);
+				}
+			}
+			else
+				result = orig(writer);
+		}
+		return result;
 	}
 
 	private void DrawBiomeSurface(On_Main.orig_DrawBG orig, Main self)

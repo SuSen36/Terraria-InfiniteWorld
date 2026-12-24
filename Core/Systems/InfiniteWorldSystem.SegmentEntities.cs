@@ -108,10 +108,16 @@ public sealed partial class InfiniteWorldSystem
 				if (CanInteractInSegment(projectile, Main.player[index]))
 					orig(projectile, hitbox, index);
 			};
+			On_NPC.GetAvailableNPCSlot += SelectUnreservedNpcSlot;
 			On_NPC.UpdateNPC += (orig, npc, index) =>
 			{
-				using SegmentUpdate update = new(this, npc);
-				orig(npc, index);
+				// 同批次的原版 SyncNPC 逐个到达。最后一个部件到达前不能运行自毁判定。
+				if (!_incomingNpcSlots.Contains(index))
+				{
+					using SegmentUpdate update = new(this, npc);
+					using ArmyScope army = new(this, ArmyFor(npc));
+					orig(npc, index);
+				}
 			};
 			// 两条碰撞路径在 FindFrame 前汇合，之后才更新轨迹和同步位置。
 			On_NPC.FindFrame += (orig, npc) =>

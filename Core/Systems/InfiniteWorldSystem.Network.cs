@@ -89,6 +89,9 @@ public sealed partial class InfiniteWorldSystem
 				// 原段完全保留时，已打开的容器和在途输入仍使用相同的局部坐标。
 				if (peer.Handoff.Published)
 					continue;
+				// 死亡包已在同一连接上先行结算。没有待关闭的交互时，只需参与发布后的投影确认。
+				if (peer.Handoff.Phase == LayoutPhase.Active && player.dead && player.chest < 0 && !player.tileEntityAnchor.InUse && !peer.AwaitingRestoreAck)
+					continue;
 				if (peer.Handoff.Phase == LayoutPhase.Active && player != relocatingPlayer && !player.dead &&
 					!peer.AwaitingRestoreAck && _window!.KeepsLocalSegment(next, (int)(player.Center.X / EntityTilePixels)))
 					continue;
@@ -238,6 +241,10 @@ public sealed partial class InfiniteWorldSystem
 		bool dirty = true;
 		switch (packet.Type)
 		{
+			case MessageID.CrystalInvasionStart:
+			case MessageID.CrystalInvasionRequestedToSkipWaitTime:
+				// 原版请求没有布局代次，跳波包也不携带水晶位置。
+				return true;
 			case MessageID.SpawnBossUseLicenseStartEvent:
 				int sender = reader.ReadInt16();
 				int eventCode = reader.ReadInt16();
@@ -355,7 +362,6 @@ public sealed partial class InfiniteWorldSystem
 			case MessageID.ItemFrameTryPlacing:
 			case MessageID.WeaponsRackTryPlacing:
 			case MessageID.FoodPlatterTryPlacing:
-			case MessageID.CrystalInvasionStart:
 				if (packet.Type == MessageID.ReadSign)
 					reader.ReadInt16();
 				else if (packet.Type is MessageID.TileManipulation or MessageID.ToggleDoorState or MessageID.ChestUpdates

@@ -1,13 +1,17 @@
 using System;
 using System.IO;
+using Terraria;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
+internal readonly record struct NpcProjection(byte Slot, int Type, bool Restore, bool MechQueen, float PixelX, int RealLife);
+
 internal readonly record struct InfiniteWorldWindowSyncState(ActiveWindow? Layout, long Revision, bool Initialized, bool LeftEdgeGenerated, bool RightEdgeGenerated)
 {
     private const byte VanillaProtocolVersion = 1;
-    private const byte ProtocolVersion = 2;
+    private const byte ProtocolVersion = 3;
+    public ReadOnlyMemory<NpcProjection> Npcs { get; init; }
     public ReadOnlyMemory<BiomeVisualRange> Visuals { get; init; }
     public ReadOnlyMemory<(int Start, int End)> Coasts { get; init; }
     public bool IsInfiniteWorld => Layout != null;
@@ -42,6 +46,18 @@ internal readonly record struct InfiniteWorldWindowSyncState(ActiveWindow? Layou
                 writer.Write7BitEncodedInt(range.Start);
                 writer.Write7BitEncodedInt(range.End);
                 range.Styles.Write(writer);
+            }
+            writer.Write7BitEncodedInt(Npcs.Length);
+            foreach (NpcProjection npc in Npcs.Span)
+            {
+                writer.Write(npc.Slot);
+                writer.Write7BitEncodedInt(npc.Type);
+                writer.Write(npc.Restore);
+                if (!npc.Restore)
+                    continue;
+                writer.Write(npc.MechQueen);
+                writer.Write(npc.PixelX);
+                writer.Write(npc.RealLife);
             }
         }
     }
@@ -98,7 +114,30 @@ internal readonly record struct InfiniteWorldWindowSyncState(ActiveWindow? Layou
                 visuals[i] = new(start, end, new BiomeVisuals(reader));
                 previousEnd = end;
             }
-            result = new InfiniteWorldWindowSyncState(layout, revision, initialized, leftOpen, rightOpen) { Coasts = coasts, Visuals = visuals };
+            int npcCount = reader.Read7BitEncodedInt();
+            if ((uint)npcCount > Main.maxNPCs || (!initialized && npcCount != 0))
+                throw new InvalidDataException("Invalid NPC projection count.");
+            Span<bool> seen = stackalloc bool[Main.maxNPCs];
+            seen.Clear();
+            NpcProjection[] npcs = npcCount == 0 ? Array.Empty<NpcProjection>() : new NpcProjection[npcCount];
+            for (int i = 0; i < npcCount; i++)
+            {
+                byte slot = reader.ReadByte();
+                int type = reader.Read7BitEncodedInt();
+                bool restore = reader.ReadBoolean();
+                bool queen = restore && reader.ReadBoolean();
+                float x = restore ? reader.ReadSingle() : 0f;
+                int realLife = restore ? reader.ReadInt32() : -1;
+                if (slot >= Main.maxNPCs || seen[slot] || type <= 0 || !float.IsFinite(x) ||
+                    (restore && !layout.ContainsLocal((int)Math.Floor(x / 16d), 0)))
+                    throw new InvalidDataException("Invalid NPC projection for this layout.");
+                seen[slot] = true;
+                npcs[i] = new(slot, type, restore, queen, x, realLife);
+            }
+            result = new InfiniteWorldWindowSyncState(layout, revision, initialized, leftOpen, rightOpen)
+            {
+                Coasts = coasts, Visuals = visuals, Npcs = npcs
+            };
         }
         return result;
     }

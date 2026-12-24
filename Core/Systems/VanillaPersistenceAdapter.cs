@@ -13,6 +13,7 @@ using Terraria.ModLoader.Default;
 using Terraria.ModLoader.IO;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
+using TerrariaInfiniteWorld.Core.Compat;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
 
@@ -255,6 +256,7 @@ internal static class VanillaPersistenceAdapter
 		lock (TileEntity.EntityCreationLock)
 		{
 			List<int> removed = new();
+			MagicStorageCompat.Instance?.BeforeMove(previous, next);
 			TileEntity.ByPosition.Clear();
 			foreach (TileEntity entity in TileEntity.ByID.Values)
 			{
@@ -265,6 +267,7 @@ internal static class VanillaPersistenceAdapter
 				{
 					entity.Position = new Point16(x, entity.Position.Y);
 					TileEntity.ByPosition.Add(entity.Position, entity);
+					MagicStorageCompat.Instance?.Remap(entity, (previous, next));
 				}
 			}
 			foreach (int id in removed)
@@ -418,6 +421,7 @@ internal static class VanillaPersistenceAdapter
 				}
 
 				TagCompound tag = SaveTileEntity(tileEntity);
+				MagicStorageCompat.Instance?.SaveEntity(tileEntity, (tag, window));
 				chunk.TileEntities.Add(new StoredTileData(globalX, tileEntity.Position.Y, tag));
 			}
 		}
@@ -1172,7 +1176,7 @@ internal static class VanillaPersistenceAdapter
 			{
 				if (!window.ContainsGlobal(entry.GlobalX, entry.Y)) continue;
 				int localX = window.ToLocalX(entry.GlobalX);
-				TileEntity tileEntity = RestoreTileEntity(entry.Tag, new Point16(localX, entry.Y));
+				TileEntity tileEntity = RestoreTileEntity(entry.Tag, (new Point16(localX, entry.Y), window));
 				if (tileEntity == null)
 				{
 					continue;
@@ -1431,7 +1435,7 @@ internal static class VanillaPersistenceAdapter
 			&& y <= chunkBottom;
 	}
 
-	private static TileEntity? RestoreTileEntity(TagCompound tag, Point16 position)
+	private static TileEntity? RestoreTileEntity(TagCompound tag, (Point16 Position, ActiveWindow Window) target)
 	{
 		TileEntity? tileEntity;
 		if (tag.GetString("mod") == "Terraria")
@@ -1463,11 +1467,16 @@ internal static class VanillaPersistenceAdapter
 
 		if (tileEntity != null)
 		{
-			tileEntity.Position = position;
+			tileEntity.Position = target.Position;
 			if (tileEntity is UnloadedTileEntity)
 				tileEntity.LoadData((TagCompound)tag.Clone());
 			else if (tag.ContainsKey("data"))
-				tileEntity.LoadData((TagCompound)tag.GetCompound("data").Clone());
+			{
+				TagCompound data = (TagCompound)tag.GetCompound("data").Clone();
+				MagicStorageCompat.Instance?.PrepareLoad(tileEntity, data);
+				tileEntity.LoadData(data);
+				MagicStorageCompat.Instance?.RestoreEntity(tileEntity, (tag, target.Window));
+			}
 		}
 
 		return tileEntity;
@@ -1625,9 +1634,10 @@ internal static class VanillaPersistenceAdapter
 
 	private static int FindFreeNpcIndex()
 	{
-		for (int i = 0; i < Main.npc.Length; i++)
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		for (int i = 0; i < Main.maxNPCs; i++)
 		{
-			if (!Main.npc[i].active)
+			if (!Main.npc[i].active && !system.ReservedNpcSlots.Contains(i))
 			{
 				return i;
 			}

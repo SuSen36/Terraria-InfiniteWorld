@@ -67,6 +67,43 @@ public sealed class FloatingIslandsPass : StructurePass
 			}
 		}
 
+		internal void PlaceCloud(int x, int y)
+		{
+			ref TileSnapshot cloud = ref Cell(x, y, true);
+			// 九宫格刷帧再读一圈。仅当两圈都是完整云块、九个帧都已稳定时，重叠笔触只重抽中心横帧。
+			(int column, int offset) = _columnIndex[x];
+			(int row, int localY) = _rowIndex[y];
+			int stride = Geometry.Height;
+			bool stable = cloud.HasTile && cloud.TileType == TileID.Cloud && x >= _minX && x <= _maxX && y >= _minY && y <= _maxY &&
+				offset >= 2 * stride && offset < (Geometry.Width - 2) * stride && localY >= 2 && localY < stride - 2 &&
+				y > 6 && y < _settings.Height - 6 && HasStableCloudFrames(_blocks[BufferSlot(column + row)]!.Tiles, offset + localY);
+			if (stable)
+			{
+				cloud.TileFrameNumber = (byte)FrameRandom.Next(3);
+				cloud.FrameX = (short)(18 + 18 * cloud.TileFrameNumber);
+				_mergeEdges = RegionalTerrain.Edge.None;
+			}
+			else
+			{
+				cloud.HasTile = true;
+				cloud.TileType = TileID.Cloud;
+				SquareTileFrame(x, y);
+			}
+		}
+
+		private bool HasStableCloudFrames(TileSnapshot[] tiles, int center)
+		{
+			bool stable = true;
+			for (int dx = -2; stable && dx <= 2; dx++)
+			for (int dy = -2; stable && dy <= 2; dy++)
+			{
+				ref readonly TileSnapshot tile = ref tiles[center + dx * Geometry.Height + dy];
+				stable = tile.HasTile && tile.TileType == TileID.Cloud && !tile.HalfBlock && tile.Slope == 0 && !tile.Inactive &&
+					(Math.Abs(dx) == 2 || Math.Abs(dy) == 2 || tile.FrameY == 18 && tile.FrameX == 18 + 18 * tile.TileFrameNumber);
+			}
+			return stable;
+		}
+
 		internal void SquareTileFrame(int x, int y)
 		{
 			_minX = Math.Min(_minX, x);
@@ -138,35 +175,32 @@ public sealed class FloatingIslandsPass : StructurePass
 				IslandField field = (IslandField)input;
 				RegionalTerrain region = field.Region;
 				int middle = field._settings.Width / 2;
-				Dictionary<ChunkCoord, List<(int X, long Band, int Seed)>> sites = new();
+				// 带位置只取决于横向区块；地下页不建索引，同列天空页共享一次查询。
+				Dictionary<long, List<(int X, long Band, int Seed)>> sites = new();
 				field.HasCandidates = owner =>
 				{
-					if (!sites.TryGetValue(owner, out List<(int X, long Band, int Seed)>? entries))
-					{
-						entries = new();
-						if (field.Geometry.GetChunkStartY(owner) <= region.SurfaceLow + IslandField.Reach)
-							entries.AddRange(field.IntersectingBands(owner, (field.Spacing, 2 * IslandField.Reach, IslandField.Reach)));
-						sites.Add(owner, entries);
-					}
-					// 起点已试画后，包围盒中没有实际裁片的天空页不再触发查底。
 					bool needed = false;
-					foreach ((_, long band, _) in entries)
+					if (field.Geometry.GetChunkStartY(owner) <= region.SurfaceLow + IslandField.Reach)
 					{
-						if (!field.NeedsProjection(band, owner)) continue;
-						needed = true;
-						break;
+						if (!sites.TryGetValue(owner.X, out List<(int X, long Band, int Seed)>? entries))
+						{
+							entries = new(field.IntersectingBands(owner, (field.Spacing, 2 * IslandField.Reach, IslandField.Reach)));
+							sites.Add(owner.X, entries);
+						}
+						// 已试画的候选仍按目标页检查裁片，不能缓存整列的投影状态。
+						foreach ((_, long band, _) in entries) needed |= field.NeedsProjection(band, owner);
 					}
 					return needed;
 				};
 				field.NeedsDraw = owner =>
 				{
 					bool pending = false;
-					foreach ((_, long band, _) in sites[owner]) pending |= !field.HasProjection(band);
+					foreach ((_, long band, _) in sites[owner.X]) pending |= !field.HasProjection(band);
 					return pending;
 				};
 				field.BindSource(null, (_, owner) =>
 				{
-					foreach ((int x, long band, int seed) in sites[owner])
+					foreach ((int x, long band, int seed) in sites[owner.X])
 					field.ProjectCandidate(band, () =>
 					{
 						if (x < IslandField.Reach || x >= field._settings.Width - IslandField.Reach) return;
@@ -180,151 +214,139 @@ public sealed class FloatingIslandsPass : StructurePass
 						field._minY = field._maxY = y;
 						bool lake = random.Next(field.IslandCount + field.LakeCount) < field.LakeCount;
 						int style = 0;
+						if (!lake)
+						{
+							if (field._settings.Drunk && !field._settings.Remix) style = random.Next(2) == 0 ? 3 : 1;
+							else if (field._settings.Drunk && field._settings.Remix) style = (field._settings.CrimsonLeft ? x < middle : x > middle) ? 5 : 4;
+							else if (field._settings.Good || field._settings.Remix) style = field._settings.Crimson ? 5 : 4;
+							else if (field._settings.Anniversary) style = 6;
+						}
+						double num = random.Next(100, 150);
+						double num2 = num;
+						double num3 = random.Next(20, 30);
+						int num4 = x;
+						int num5 = x;
+						int num6 = x;
+						int num7 = y;
+						double centerX = x, centerY = y;
+						double speedX = (double)random.Next(-20, 21) * 0.2;
+						double speedY;
+						while (speedX > -2.0 && speedX < 2.0)
+						{
+							speedX = (double)random.Next(-20, 21) * 0.2;
+						}
+						speedY = (double)random.Next(-20, -10) * 0.02;
+						while (num > 0.0 && num3 > 0.0)
+						{
+							num -= (double)random.Next(4);
+							num3 -= 1.0;
+							int num8 = (int)(centerX - num * 0.5);
+							int num9 = (int)(centerX + num * 0.5);
+							int num10 = (int)(centerY - num * 0.5);
+							int num11 = (int)(centerY + num * 0.5);
+							if (num8 < 0)
+							{
+								num8 = 0;
+							}
+							if (num9 > field._settings.Width)
+							{
+								num9 = field._settings.Width;
+							}
+							if (num10 < 0)
+							{
+								num10 = 0;
+							}
+							if (num11 > field._settings.Height)
+							{
+								num11 = field._settings.Height;
+							}
+							num2 = num * (double)random.Next(80, 120) * 0.01;
+							double num12 = centerY + 1.0;
+							for (int k = num8; k < num9; k++)
+							{
+								if (random.Next(2) == 0)
+								{
+									num12 += (double)random.Next(-1, 2);
+								}
+								if (num12 < centerY)
+								{
+									num12 = centerY;
+								}
+								if (num12 > centerY + 2.0)
+								{
+									num12 = centerY + 2.0;
+								}
+								double num13 = Math.Abs((double)k - centerX);
+								for (int l = Math.Max(num10, (int)Math.Floor(num12) + 1); l < num11; l++)
+								{
+									// 从中心线下方开始，纵距严格递增；越过椭圆后本列不再命中。
+									double num14 = Math.Abs((double)l - centerY) * 3.0;
+									if (Math.Sqrt(num13 * num13 + num14 * num14) >= num2 * 0.4)
+										break;
+									num4 = Math.Min(num4, k);
+									num5 = Math.Max(num5, k);
+									num6 = Math.Min(num6, l);
+									num7 = Math.Max(num7, l);
+									field.PlaceCloud(k, l);
+								}
+							}
+						centerX += speedX;
+							centerY += speedY;
+							speedX += (double)random.Next(-20, 21) * 0.05;
+							if (speedX > 1.0)
+							{
+								speedX = 1.0;
+							}
+							if (speedX < -1.0)
+							{
+								speedX = -1.0;
+							}
+							if (speedY > 0.2)
+							{
+								speedY = -0.2;
+							}
+							if (speedY < -0.2)
+							{
+								speedY = -0.2;
+							}
+						}
+						int num15 = num4;
+						int num17;
+						for (num15 += random.Next(5); num15 < num5; num15 += random.Next(num17, (int)((double)num17 * 1.5)))
+						{
+							int num16 = num7;
+							while (!field.Cell(num15, num16).HasTile)
+							{
+								num16--;
+							}
+							num16 += random.Next(-3, 4);
+							num17 = random.Next(4, 8);
+							int num18 = 189;
+							if (random.Next(4) == 0)
+							{
+								num18 = style == 3 ? 460 : 196;
+							}
+							for (int m = num15 - num17; m <= num15 + num17; m++)
+							{
+								for (int n = num16 - num17; n <= num16 + num17; n++)
+								{
+									if (n > num6)
+									{
+										double num19 = Math.Abs(m - num15);
+										double num20 = Math.Abs(n - num16) * 2;
+										if (Math.Sqrt(num19 * num19 + num20 * num20) < (double)(num17 + random.Next(2)))
+										{
+											ref TileSnapshot cloud = ref field.Cell(m, n, true);
+											cloud.HasTile = true;
+											cloud.TileType = (ushort)num18;
+											field.SquareTileFrame(m, n);
+										}
+									}
+								}
+							}
+						}
 						if (lake)
 						{
-							double num = random.Next(100, 150);
-							double num2 = num;
-							double num3 = random.Next(20, 30);
-							int num4 = x;
-							int num5 = x;
-							int num6 = x;
-							int num7 = y;
-							double centerX = x, centerY = y;
-							double speedX = (double)random.Next(-20, 21) * 0.2;
-							double speedY;
-							while (speedX > -2.0 && speedX < 2.0)
-							{
-								speedX = (double)random.Next(-20, 21) * 0.2;
-							}
-							speedY = (double)random.Next(-20, -10) * 0.02;
-							while (num > 0.0 && num3 > 0.0)
-							{
-								num -= (double)random.Next(4);
-								num3 -= 1.0;
-								int num8 = (int)(centerX - num * 0.5);
-								int num9 = (int)(centerX + num * 0.5);
-								int num10 = (int)(centerY - num * 0.5);
-								int num11 = (int)(centerY + num * 0.5);
-								if (num8 < 0)
-								{
-									num8 = 0;
-								}
-								if (num9 > field._settings.Width)
-								{
-									num9 = field._settings.Width;
-								}
-								if (num10 < 0)
-								{
-									num10 = 0;
-								}
-								if (num11 > field._settings.Height)
-								{
-									num11 = field._settings.Height;
-								}
-								num2 = num * (double)random.Next(80, 120) * 0.01;
-								double num12 = centerY + 1.0;
-								for (int k = num8; k < num9; k++)
-								{
-									if (random.Next(2) == 0)
-									{
-										num12 += (double)random.Next(-1, 2);
-									}
-									if (num12 < centerY)
-									{
-										num12 = centerY;
-									}
-									if (num12 > centerY + 2.0)
-									{
-										num12 = centerY + 2.0;
-									}
-									for (int l = num10; l < num11; l++)
-									{
-										if (!((double)l > num12))
-										{
-											continue;
-										}
-										double num13 = Math.Abs((double)k - centerX);
-										double num14 = Math.Abs((double)l - centerY) * 3.0;
-										if (Math.Sqrt(num13 * num13 + num14 * num14) < num2 * 0.4)
-										{
-											if (k < num4)
-											{
-												num4 = k;
-											}
-											if (k > num5)
-											{
-												num5 = k;
-											}
-											if (l < num6)
-											{
-												num6 = l;
-											}
-											if (l > num7)
-											{
-												num7 = l;
-											}
-											ref TileSnapshot cloud = ref field.Cell(k, l, true);
-											cloud.HasTile = true;
-											cloud.TileType = 189;
-											field.SquareTileFrame(k, l);
-										}
-									}
-								}
-								centerX += speedX;
-								centerY += speedY;
-								speedX += (double)random.Next(-20, 21) * 0.05;
-								if (speedX > 1.0)
-								{
-									speedX = 1.0;
-								}
-								if (speedX < -1.0)
-								{
-									speedX = -1.0;
-								}
-								if (speedY > 0.2)
-								{
-									speedY = -0.2;
-								}
-								if (speedY < -0.2)
-								{
-									speedY = -0.2;
-								}
-							}
-							int num15 = num4;
-							int num17;
-							for (num15 += random.Next(5); num15 < num5; num15 += random.Next(num17, (int)((double)num17 * 1.5)))
-							{
-								int num16 = num7;
-								while (!field.Cell(num15, num16).HasTile)
-								{
-									num16--;
-								}
-								num16 += random.Next(-3, 4);
-								num17 = random.Next(4, 8);
-								int num18 = 189;
-								if (random.Next(4) == 0)
-								{
-									num18 = 196;
-								}
-								for (int m = num15 - num17; m <= num15 + num17; m++)
-								{
-									for (int n = num16 - num17; n <= num16 + num17; n++)
-									{
-										if (n > num6)
-										{
-											double num19 = Math.Abs(m - num15);
-											double num20 = Math.Abs(n - num16) * 2;
-											if (Math.Sqrt(num19 * num19 + num20 * num20) < (double)(num17 + random.Next(2)))
-											{
-												ref TileSnapshot cloud = ref field.Cell(m, n, true);
-												cloud.HasTile = true;
-												cloud.TileType = (ushort)num18;
-												field.SquareTileFrame(m, n);
-											}
-										}
-									}
-								}
-							}
 							num = random.Next(80, 95);
 							num2 = num;
 							num3 = random.Next(10, 15);
@@ -533,154 +555,6 @@ public sealed class FloatingIslandsPass : StructurePass
 						}
 						else
 						{
-							if (field._settings.Drunk && !field._settings.Remix) style = random.Next(2) == 0 ? 3 : 1;
-							else if (field._settings.Drunk && field._settings.Remix) style = (field._settings.CrimsonLeft ? x < middle : x > middle) ? 5 : 4;
-							else if (field._settings.Good || field._settings.Remix) style = field._settings.Crimson ? 5 : 4;
-							else if (field._settings.Anniversary) style = 6;
-
-							double num = random.Next(100, 150);
-							double num2 = num;
-							double num3 = random.Next(20, 30);
-							int num4 = x;
-							int num5 = x;
-							int num6 = x;
-							int num7 = y;
-							double centerX = x, centerY = y;
-							double speedX = (double)random.Next(-20, 21) * 0.2;
-							double speedY;
-							while (speedX > -2.0 && speedX < 2.0)
-							{
-								speedX = (double)random.Next(-20, 21) * 0.2;
-							}
-							speedY = (double)random.Next(-20, -10) * 0.02;
-							while (num > 0.0 && num3 > 0.0)
-							{
-								num -= (double)random.Next(4);
-								num3 -= 1.0;
-								int num8 = (int)(centerX - num * 0.5);
-								int num9 = (int)(centerX + num * 0.5);
-								int num10 = (int)(centerY - num * 0.5);
-								int num11 = (int)(centerY + num * 0.5);
-								if (num8 < 0)
-								{
-									num8 = 0;
-								}
-								if (num9 > field._settings.Width)
-								{
-									num9 = field._settings.Width;
-								}
-								if (num10 < 0)
-								{
-									num10 = 0;
-								}
-								if (num11 > field._settings.Height)
-								{
-									num11 = field._settings.Height;
-								}
-								num2 = num * (double)random.Next(80, 120) * 0.01;
-								double num12 = centerY + 1.0;
-								for (int k = num8; k < num9; k++)
-								{
-									if (random.Next(2) == 0)
-									{
-										num12 += (double)random.Next(-1, 2);
-									}
-									if (num12 < centerY)
-									{
-										num12 = centerY;
-									}
-									if (num12 > centerY + 2.0)
-									{
-										num12 = centerY + 2.0;
-									}
-									for (int l = num10; l < num11; l++)
-									{
-										if (!((double)l > num12))
-										{
-											continue;
-										}
-										double num13 = Math.Abs((double)k - centerX);
-										double num14 = Math.Abs((double)l - centerY) * 3.0;
-										if (Math.Sqrt(num13 * num13 + num14 * num14) < num2 * 0.4)
-										{
-											if (k < num4)
-											{
-												num4 = k;
-											}
-											if (k > num5)
-											{
-												num5 = k;
-											}
-											if (l < num6)
-											{
-												num6 = l;
-											}
-											if (l > num7)
-											{
-												num7 = l;
-											}
-											ref TileSnapshot cloud = ref field.Cell(k, l, true);
-											cloud.HasTile = true;
-											cloud.TileType = 189;
-											field.SquareTileFrame(k, l);
-										}
-									}
-								}
-								centerX += speedX;
-								centerY += speedY;
-								speedX += (double)random.Next(-20, 21) * 0.05;
-								if (speedX > 1.0)
-								{
-									speedX = 1.0;
-								}
-								if (speedX < -1.0)
-								{
-									speedX = -1.0;
-								}
-								if (speedY > 0.2)
-								{
-									speedY = -0.2;
-								}
-								if (speedY < -0.2)
-								{
-									speedY = -0.2;
-								}
-							}
-							int num15 = num4;
-							int num17;
-							for (num15 += random.Next(5); num15 < num5; num15 += random.Next(num17, (int)((double)num17 * 1.5)))
-							{
-								int num16 = num7;
-								while (!field.Cell(num15, num16).HasTile)
-								{
-									num16--;
-								}
-								num16 += random.Next(-3, 4);
-								num17 = random.Next(4, 8);
-								int num18 = 189;
-								if (random.Next(4) == 0)
-								{
-									num18 = style == 3 ? 460 : 196;
-								}
-								for (int m = num15 - num17; m <= num15 + num17; m++)
-								{
-									for (int n = num16 - num17; n <= num16 + num17; n++)
-									{
-										if (n > num6)
-										{
-											double num19 = Math.Abs(m - num15);
-											double num20 = Math.Abs(n - num16) * 2;
-											if (Math.Sqrt(num19 * num19 + num20 * num20) < (double)(num17 + random.Next(2)))
-											{
-												ref TileSnapshot cloud = ref field.Cell(m, n, true);
-												cloud.HasTile = true;
-												cloud.TileType = (ushort)num18;
-												field.SquareTileFrame(m, n);
-											}
-										}
-									}
-								}
-							}
 							num = random.Next(80, 95);
 							num2 = num;
 							num3 = random.Next(10, 15);

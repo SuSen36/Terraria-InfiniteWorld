@@ -27,6 +27,9 @@ public sealed partial class InfiniteWorldMapSystem : ModSystem
 	{
 		_screenMarkers.Clear();
 		_mapMarkers.Clear();
+		_edgePylons.Clear();
+		_westPage = 0;
+		_eastPage = 0;
 		_clickWindow = null;
 		_mapLeft.Pending = false;
 		_mapRight.Pending = false;

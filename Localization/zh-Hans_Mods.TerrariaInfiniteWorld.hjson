@@ -3,4 +3,6 @@ UI: {
 	WorldDescriptionSizeInfinite: 适合无尽探索与源源不断的资源获取。
 	WorldEvilBoth: 共存
 	WorldDescriptionEvilBoth: 猩红和腐化会同时入侵你的世界
+	PylonUnavailable: 目标晶塔已不存在。
+	PylonAreaNotReady: 目标区域尚未就绪，请稍后再试。
 }

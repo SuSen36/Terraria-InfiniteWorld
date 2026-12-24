@@ -1,0 +1,8 @@
+UI: {
+	WorldSizeInfinite: Infinito
+	WorldDescriptionSizeInfinite: Feito para exploração sem fim e recursos ilimitados.
+	WorldEvilBoth: Coexistência
+	WorldDescriptionEvilBoth: O Carmim e a Corrupção invadirão seu mundo juntos.
+	PylonUnavailable: O pilar de destino não existe mais.
+	PylonAreaNotReady: A área de destino ainda não está pronta. Tente novamente em alguns instantes.
+}

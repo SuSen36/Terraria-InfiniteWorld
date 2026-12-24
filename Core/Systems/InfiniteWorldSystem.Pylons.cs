@@ -4,8 +4,11 @@ using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.GameContent;
+using Terraria.GameContent.Events;
 using Terraria.ID;
 using Terraria.ModLoader;
+using Terraria.ModLoader.Core;
+using Terraria.ObjectData;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.World;
 
@@ -19,6 +22,72 @@ public sealed partial class InfiniteWorldSystem
 	private const int PylonHomeDistance = 100;
 	private const int VanillaPylonCoastWidth = 380;
 	private Point? _townNpcCenterPadding;
+
+	public sealed class LocalPylonDanger : GlobalPylon
+	{
+		public override bool? ValidTeleportCheck_PreAnyDanger(TeleportPylonInfo pylonInfo) =>
+			CanUseEndpoint(pylonInfo, pylonInfo.PositionInTiles);
+
+		public override void PostValidTeleportCheck(TeleportPylonInfo destinationPylonInfo, TeleportPylonInfo nearbyPylonInfo,
+			ref bool destinationPylonValid, ref bool validNearbyPylonFound, ref string errorKey)
+		{
+			// 只有原版完成住房与群系筛选后，才知道实际选中了哪座出发晶塔。
+			if (destinationPylonValid && validNearbyPylonFound && CanUseEndpoint(destinationPylonInfo, nearbyPylonInfo.PositionInTiles) == false)
+			{
+				validNearbyPylonFound = false;
+				errorKey = "Net.CannotTeleportToPylonBecauseThereIsDanger";
+			}
+		}
+
+		private static bool? CanUseEndpoint(TeleportPylonInfo destination, Point16 point)
+		{
+			InfiniteWorldSystem world = ModContent.GetInstance<InfiniteWorldSystem>();
+			bool? allowed = null;
+			// 返回非空值会跳过 ModPylon 自己的判定，只替换继承原版默认规则的晶塔。
+			if (!UsesRemoteWindowState && world.IsInfiniteWorld &&
+				(destination.ModPylon is not ModPylon modded || !LoaderUtils.HasOverride(modded, p => p.ValidTeleportCheck_AnyDanger)))
+			{
+				allowed = false;
+				if (world._initialized && world._window is ActiveWindow window && window.ContainsLocal(point.X, point.Y))
+				{
+					TileObjectData data = TileObjectData.GetTileData(Main.tile[point.X, point.Y]);
+					Rectangle tower = new(point.X, point.Y, data?.Width ?? 1, data?.Height ?? 1);
+					allowed = !world.HasPylonDanger(window, tower);
+				}
+			}
+			return allowed;
+		}
+	}
+
+	private bool HasPylonDanger(ActiveWindow window, Rectangle tower)
+	{
+		// 原版地图检查 IsTileTypeInInteractionRange：按实体占地与晶塔任一格相交，纵向上界少一格。
+		TileReachCheckSettings reach = TileReachCheckSettings.Pylons;
+		int x = reach.OverrideXReach.Value;
+		int y = reach.OverrideYReach.Value;
+		int halfSpan = (tower.Width - 1) * EntityTilePixels / 2;
+		bool danger = Main.snowMoon || Main.pumpkinMoon ||
+			(Main.invasionType > 0 && Main.invasionType != _projectedInvasion?.Type) ||
+			BattleAt(tower.X * EntityTilePixels + halfSpan, x * EntityTilePixels + halfSpan) is { Remaining: > 0 };
+		long anchor = window.ToGlobalX(tower.X);
+		for (int i = 0; i < Main.maxNPCs && !danger; i++)
+		{
+			NPC npc = Main.npc[i];
+			if (!npc.active) continue;
+			bool invasionTarget = DD2Event.Ongoing && npc.type is NPCID.DD2EterniaCrystal or NPCID.DD2LanePortal;
+			if ((!invasionTarget && !npc.boss && !NPCID.Sets.DangerThatPreventsOtherDangers[npc.type]) ||
+				npc.type is NPCID.LunarTowerSolar or NPCID.LunarTowerVortex or NPCID.LunarTowerNebula or NPCID.LunarTowerStardust) continue;
+
+			Point topLeft = npc.position.ToTileCoordinates();
+			Point bottomRight = npc.BottomRight.ToTileCoordinates();
+			if (bottomRight.Y + y - 2 < tower.Top || topLeft.Y - y + 1 >= tower.Bottom) continue;
+			Point center = npc.Center.ToTileCoordinates();
+			if (!window.ContainsLocal(center.X, center.Y)) continue;
+			Int128 offset = (Int128)window.ToGlobalX(center.X) - anchor;
+			danger = offset + (bottomRight.X - center.X) + x - 1 >= 0 && offset + (topLeft.X - center.X) - x + 1 < tower.Width;
+		}
+		return danger;
+	}
 
 	private bool? CheckPylonBiome(PylonBiomeOrig orig, TeleportPylonInfo info, SceneMetrics scene)
 	{
@@ -160,22 +229,15 @@ public sealed partial class InfiniteWorldSystem
 			// 入窗后只信任活体。旧快照可能已经搬家或死亡，不能拿名字或住址作身份键。
 			if (window.ContainsGlobal(_geometry.GetChunkStartX(new ChunkCoord(column, 0)), 0)) continue;
 			for (int row = first.Y; row <= last.Y; row++)
-				store.CopyHousedNpcs(new ChunkCoord(column, row), residents);
+				store.CopyStoredTownNpcs(new ChunkCoord(column, row), residents);
 		}
 
 		int count = 0;
 		foreach (TwldChunkStore.TownNpcSnapshot npc in residents)
 		{
 			// 与 RestoreNpc 一致：无效住房不会在回窗时恢复为有房状态。
-			if (npc.Home.Y <= 0 || npc.Home.Y >= window.Height || npc.Position.Y < 0 || npc.Position.Y >= window.Height) continue;
-			int id = npc.NetId;
-			if (npc.Mod != "Terraria")
-			{
-				if (!ModContent.TryFind(npc.Mod, npc.Name, out ModNPC modNpc)) continue;
-				id = modNpc.Type;
-			}
-			else if (id == NPCID.None && !NPCID.Search.TryGetId(npc.Name, out id)) continue;
-			if (!ContentSamples.NpcsByNetId.TryGetValue(id, out NPC? sample) || !sample.isLikeATownNPC) continue;
+			if (npc.Homeless || npc.Home.Y <= 0 || npc.Home.Y >= window.Height || npc.Position.Y < 0 || npc.Position.Y >= window.Height) continue;
+			if (ResidentSample(npc) is not { isLikeATownNPC: true } sample) continue;
 			double offset = ((double)npc.OffsetX + sample.width / 2) / EntityTilePixels;
 			double y = npc.Position.Y + ((double)npc.OffsetY + sample.height / 2) / EntityTilePixels;
 			if (area.Includes(npc.Home, (npc.Position.X, offset, y))) count++;

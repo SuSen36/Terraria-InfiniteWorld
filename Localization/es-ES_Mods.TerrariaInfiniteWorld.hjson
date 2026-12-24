@@ -1,0 +1,8 @@
+UI: {
+	WorldSizeInfinite: Infinito
+	WorldDescriptionSizeInfinite: Diseñado para explorar sin límites y obtener recursos ilimitados.
+	WorldEvilBoth: Coexistencia
+	WorldDescriptionEvilBoth: El carmesí y la corrupción invadirán tu mundo a la vez.
+	PylonUnavailable: La torre de destino ya no existe.
+	PylonAreaNotReady: La zona de destino aún no está lista. Inténtalo de nuevo en unos instantes.
+}

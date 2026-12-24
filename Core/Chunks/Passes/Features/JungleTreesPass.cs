@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.NoiseTerrain;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 using TerrariaInfiniteWorld.Core.World;
@@ -699,7 +700,7 @@ public sealed class JungleTreesPass : ChunkGenPass
                         segment.HasTile = segment.HalfBlock = segment.Inactive = segment.InvisibleBlock = segment.FullbrightBlock = false;
                         segment.TileType = segment.TileColor = segment.TileFrameNumber = 0;
                         segment.FrameX = segment.FrameY = -1;
-                        layer.FrameHellSquare(col, row);
+                        UnderworldPass.FrameHellSquare(layer, col, row);
                     }
                 }
                 else if (fork || root)
