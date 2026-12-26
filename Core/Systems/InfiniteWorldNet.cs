@@ -32,7 +32,7 @@ internal enum InfiniteWorldPacketType : byte
 	RespawnSections,
 	PylonIndex,
 	MapPylon,
-	NpcProjectionComplete,
+	WindowStateFragment,
 	GlobePositions,
 	CrystalStand,
 	ArmyProgress,
@@ -49,6 +49,7 @@ internal readonly record struct InfiniteWorldPlayerSyncState(bool HasPosition, d
 internal static class InfiniteWorldNet
 {
 	private const float YTolerance = 8f;
+	internal const int LayoutFragmentBytes = 60 * 1024;
 
 	public static void SendWindowState(InfiniteWorldWindowSyncState state, int toClient = -1)
 	{
@@ -57,10 +58,37 @@ internal static class InfiniteWorldNet
 			return;
 		}
 
-		ModPacket packet = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
+		TerrariaInfiniteWorld mod = ModContent.GetInstance<TerrariaInfiniteWorld>();
+		using ModPacket packet = mod.GetPacket();
 		packet.Write((byte)InfiniteWorldPacketType.WindowState);
+		int start = (int)packet.BaseStream.Position;
 		state.Write(packet);
-		packet.Send(toClient);
+		if (packet.BaseStream.Length <= ushort.MaxValue)
+			packet.Send(toClient);
+		else
+		{
+			// 多个模组的ExtraAI合计可能超过ModPacket上限。只有完整布局可进接收器。
+			byte[] bytes = ((MemoryStream)packet.BaseStream).GetBuffer();
+			int length = (int)packet.BaseStream.Length - start;
+			for (int offset = 0; offset < length; offset += LayoutFragmentBytes)
+			{
+				ModPacket fragment = mod.GetPacket();
+				fragment.Write((byte)InfiniteWorldPacketType.WindowStateFragment);
+				fragment.Write(state.Revision);
+				fragment.Write(length);
+				fragment.Write(offset);
+				fragment.Write(bytes, start + offset, Math.Min(LayoutFragmentBytes, length - offset));
+				fragment.Send(toClient);
+			}
+		}
+		if (!state.Npcs.IsEmpty && mod.Logger.IsDebugEnabled)
+		{
+			for (int peer = 0; peer < Main.maxPlayers; peer++)
+			{
+				if (peer == toClient || (toClient == -1 && NetMessage.buffer[peer].broadcast && Netplay.Clients[peer].IsConnected()))
+					mod.Logger.Debug($"NpcProjection send peer={peer} revision={state.Revision} count={state.Npcs.Length}");
+			}
+		}
 	}
 
 	public static void SendPlayerPosition(int playerId, InfiniteWorldPlayerSyncState state, int toClient = -1, int ignoreClient = -1)
@@ -220,11 +248,17 @@ internal static class InfiniteWorldNet
 			case InfiniteWorldPacketType.CancelLayout or InfiniteWorldPacketType.LayoutReady when Main.netMode == NetmodeID.MultiplayerClient:
 				ModContent.GetInstance<InfiniteWorldSystem>().ReceiveLayoutSignal(type, reader.ReadInt64());
 				break;
-			case InfiniteWorldPacketType.NpcProjectionComplete when Main.netMode == NetmodeID.MultiplayerClient:
-				ModContent.GetInstance<InfiniteWorldSystem>().CompleteNpcProjection(reader.ReadInt64());
-				break;
-			case InfiniteWorldPacketType.WindowState:
-				ReceiveWindowState(reader);
+			case InfiniteWorldPacketType.WindowStateFragment or InfiniteWorldPacketType.WindowState when Main.netMode == NetmodeID.MultiplayerClient:
+				InfiniteWorldSystem receiver = ModContent.GetInstance<InfiniteWorldSystem>();
+				InfiniteWorldWindowSyncState? layout = type == InfiniteWorldPacketType.WindowStateFragment
+					? receiver.ReadWindowFragment(reader)
+					: InfiniteWorldWindowSyncState.Read(reader, (Main.maxTilesX, Main.maxTilesY));
+				if (layout is InfiniteWorldWindowSyncState windowState)
+				{
+					receiver.ReceiveWindowState(windowState);
+					if (windowState.IsInfiniteWorld && windowState.Initialized)
+						receiver.ReceiveLayoutSignal(InfiniteWorldPacketType.WindowState, windowState.Revision);
+				}
 				break;
 			case InfiniteWorldPacketType.PlayerGlobalPosition:
 				ReceivePlayerGlobalPosition(reader, whoAmI);
@@ -256,18 +290,6 @@ internal static class InfiniteWorldNet
 			case InfiniteWorldPacketType.GlobalPingBroadcast:
 				ReceiveGlobalPingBroadcast(reader);
 				break;
-		}
-	}
-
-	private static void ReceiveWindowState(BinaryReader reader)
-	{
-		if (Main.netMode == NetmodeID.MultiplayerClient)
-		{
-			InfiniteWorldWindowSyncState state = InfiniteWorldWindowSyncState.Read(reader, (Main.maxTilesX, Main.maxTilesY));
-			InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
-			system.ReceiveWindowState(state);
-			if (state.IsInfiniteWorld && state.Initialized)
-				system.ReceiveLayoutSignal(InfiniteWorldPacketType.WindowState, state.Revision);
 		}
 	}
 

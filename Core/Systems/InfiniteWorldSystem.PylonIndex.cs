@@ -121,6 +121,8 @@ public sealed partial class InfiniteWorldSystem
 			packet.Send(recipient);
 			offset += count;
 		} while (offset < snapshot.Length);
+		if (Mod.Logger.IsDebugEnabled)
+			Mod.Logger.Debug($"PylonIndex send peer={recipient} count={snapshot.Length}");
 	}
 
 	internal void ReceivePylonIndex(BinaryReader reader)
@@ -137,6 +139,10 @@ public sealed partial class InfiniteWorldSystem
 			_incomingPylons.Add(new PylonMarker(tile, (TeleportPylonType)reader.ReadInt32()));
 		}
 		if (last)
+		{
 			_mapPylons = _incomingPylons.ToArray();
+			if (Mod.Logger.IsDebugEnabled)
+				Mod.Logger.Debug($"PylonIndex receive peer={Main.myPlayer} count={_mapPylons.Length}");
+		}
 	}
 }

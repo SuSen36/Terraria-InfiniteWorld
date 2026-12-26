@@ -457,7 +457,8 @@ public sealed partial class InfiniteWorldSystem
 		{
 			_potionRequest = new PotionRequest(Main.GameUpdateCount, false, origin, () => orig(player))
 			{
-				DepartureLeft = Main.netMode == NetmodeID.SinglePlayer && window.IsContiguous ? window.ToGlobalX(0) : null
+				DepartureLeft = Main.netMode == NetmodeID.SinglePlayer && window.IsContiguous ? window.ToGlobalX(0) : null,
+				StartX = origin.X
 			};
 			AdvanceReturnPotion(player);
 		}
@@ -469,7 +470,10 @@ public sealed partial class InfiniteWorldSystem
 			orig(player);
 		else if (_potionRequest == null && CanOverridePlayerTeleport(player) && _window!.ContainsGlobal(portal.Home.X, 0))
 		{
-			_potionRequest = new PotionRequest(Main.GameUpdateCount, true, portal.Origin, () => orig(player));
+			_potionRequest = new PotionRequest(Main.GameUpdateCount, true, portal.Origin, () => orig(player))
+			{
+				StartX = ReturnPoint.Capture(_window!, player.Bottom)?.X
+			};
 			AdvanceReturnPotion(player);
 		}
 	}

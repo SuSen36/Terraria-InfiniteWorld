@@ -1,16 +1,89 @@
+#nullable enable
+
 using System;
 using System.IO;
+using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.ID;
+using Terraria.ModLoader;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
-internal readonly record struct NpcProjection(byte Slot, int Type, bool Restore, bool MechQueen, float PixelX, int RealLife);
+internal readonly record struct NpcProjection(byte Slot, int Type, NpcRestore? Restore);
+
+// 与SyncNPC使用同一组状态和tML ExtraAI，但位置、关联槽及AI必须由同一版布局提交。
+internal sealed class NpcRestore
+{
+    internal readonly Vector2 Position, Velocity;
+    internal readonly int NetId, Life, RealLife;
+    internal readonly ushort Target;
+    internal readonly byte PlayerCount, ReleaseOwner;
+    internal readonly float Strength;
+    internal readonly BitsByte Flags;
+    internal readonly float[] AI = new float[NPC.maxAI];
+    internal readonly byte[] ExtraAI;
+
+    internal NpcRestore(NPC npc)
+    {
+        Position = npc.position;
+        Velocity = npc.velocity;
+        NetId = npc.netID;
+        Life = npc.life;
+        RealLife = npc.realLife;
+        Target = (ushort)npc.target;
+        PlayerCount = (byte)Math.Max(1, npc.statsAreScaledForThisManyPlayers);
+        ReleaseOwner = (byte)npc.releaseOwner;
+        Strength = npc.strengthMultiplier;
+        Flags = new BitsByte(npc.direction > 0, npc.directionY > 0, npc.spriteDirection > 0,
+            npc.SpawnedFromStatue, NPC.mechQueen == npc.whoAmI, npc.life == npc.lifeMax);
+        npc.ai.AsSpan(0, AI.Length).CopyTo(AI);
+        ExtraAI = NPCLoader.WriteExtraAI(npc) ?? Array.Empty<byte>();
+    }
+
+    internal void Write(BinaryWriter writer)
+    {
+        writer.WriteVector2(Position);
+        writer.WriteVector2(Velocity);
+        writer.Write(NetId);
+        writer.Write(Life);
+        writer.Write(RealLife);
+        writer.Write(Target);
+        writer.Write(PlayerCount);
+        writer.Write(ReleaseOwner);
+        writer.Write(Strength);
+        writer.Write(Flags);
+        foreach (float value in AI) writer.Write(value);
+        NPCLoader.SendExtraAI(writer, ExtraAI);
+    }
+
+    internal NpcRestore(BinaryReader reader, ActiveWindow layout)
+    {
+        Position = reader.ReadVector2();
+        Velocity = reader.ReadVector2();
+        NetId = reader.ReadInt32();
+        Life = reader.ReadInt32();
+        RealLife = reader.ReadInt32();
+        Target = reader.ReadUInt16();
+        PlayerCount = reader.ReadByte();
+        ReleaseOwner = reader.ReadByte();
+        Strength = reader.ReadSingle();
+        Flags = reader.ReadByte();
+        for (int i = 0; i < AI.Length; i++) AI[i] = reader.ReadSingle();
+        int length = reader.Read7BitEncodedInt();
+        if ((uint)length > ushort.MaxValue || !float.IsFinite(Position.X) || !float.IsFinite(Position.Y) ||
+            !layout.ContainsLocal((int)Math.Floor(Position.X / 16d), 0) || Life <= 0 || PlayerCount == 0 ||
+            NetId <= NPCID.NegativeIDCount || NetId >= NPCLoader.NPCCount || NetId == 0)
+            throw new InvalidDataException("Invalid restored NPC for this layout.");
+        ExtraAI = reader.ReadBytes(length);
+        if (ExtraAI.Length != length) throw new EndOfStreamException();
+    }
+}
 
 internal readonly record struct InfiniteWorldWindowSyncState(ActiveWindow? Layout, long Revision, bool Initialized, bool LeftEdgeGenerated, bool RightEdgeGenerated)
 {
     private const byte VanillaProtocolVersion = 1;
-    private const byte ProtocolVersion = 3;
+    private const byte ProtocolVersion = 4;
     public ReadOnlyMemory<NpcProjection> Npcs { get; init; }
     public ReadOnlyMemory<BiomeVisualRange> Visuals { get; init; }
     public ReadOnlyMemory<(int Start, int End)> Coasts { get; init; }
@@ -52,12 +125,8 @@ internal readonly record struct InfiniteWorldWindowSyncState(ActiveWindow? Layou
             {
                 writer.Write(npc.Slot);
                 writer.Write7BitEncodedInt(npc.Type);
-                writer.Write(npc.Restore);
-                if (!npc.Restore)
-                    continue;
-                writer.Write(npc.MechQueen);
-                writer.Write(npc.PixelX);
-                writer.Write(npc.RealLife);
+                writer.Write(npc.Restore != null);
+                npc.Restore?.Write(writer);
             }
         }
     }
@@ -124,15 +193,13 @@ internal readonly record struct InfiniteWorldWindowSyncState(ActiveWindow? Layou
             {
                 byte slot = reader.ReadByte();
                 int type = reader.Read7BitEncodedInt();
-                bool restore = reader.ReadBoolean();
-                bool queen = restore && reader.ReadBoolean();
-                float x = restore ? reader.ReadSingle() : 0f;
-                int realLife = restore ? reader.ReadInt32() : -1;
-                if (slot >= Main.maxNPCs || seen[slot] || type <= 0 || !float.IsFinite(x) ||
-                    (restore && !layout.ContainsLocal((int)Math.Floor(x / 16d), 0)))
+                if (slot >= Main.maxNPCs || seen[slot] || type <= 0 || type >= NPCLoader.NPCCount)
                     throw new InvalidDataException("Invalid NPC projection for this layout.");
                 seen[slot] = true;
-                npcs[i] = new(slot, type, restore, queen, x, realLife);
+                NpcRestore? restore = reader.ReadBoolean() ? new NpcRestore(reader, layout) : null;
+                if (restore != null && NPCID.FromNetId(restore.NetId) != type)
+                    throw new InvalidDataException("NPC projection type does not match its network ID.");
+                npcs[i] = new(slot, type, restore);
             }
             result = new InfiniteWorldWindowSyncState(layout, revision, initialized, leftOpen, rightOpen)
             {

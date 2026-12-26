@@ -113,7 +113,7 @@ public sealed partial class InfiniteWorldSystem
 			On_NPC.GetAvailableNPCSlot += SelectUnreservedNpcSlot;
 			On_NPC.UpdateNPC += (orig, npc, index) =>
 			{
-				// 同批次的原版SyncNPC逐个到达。最后一个部件到达前不能运行自毁判定。
+				// 布局包内所有部件和ExtraAI都落位后才能运行自毁判定。
 				if (!_incomingNpcSlots.Contains(index))
 				{
 					using SegmentUpdate update = new(this, npc);

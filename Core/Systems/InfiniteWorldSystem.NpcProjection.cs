@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -27,7 +28,9 @@ public sealed partial class InfiniteWorldSystem
 	private readonly List<NpcGroup> _suspendedNpcGroups = new();
 	internal readonly HashSet<int> ReservedNpcSlots = new();
 	private readonly HashSet<int> _incomingNpcSlots = new();
-	private readonly List<NpcProjection> _npcProjections = new();
+	private readonly List<(int Slot, int Type, bool Restore)> _npcProjections = new();
+	private readonly HashSet<int> _traceNpcSync = new();
+	private long _receivedNpcRevision = -1;
 
 	private void ClearNpcProjections()
 	{
@@ -35,6 +38,8 @@ public sealed partial class InfiniteWorldSystem
 		_suspendedNpcGroups.Clear();
 		ReservedNpcSlots.Clear();
 		_incomingNpcSlots.Clear();
+		_traceNpcSync.Clear();
+		_receivedNpcRevision = -1;
 		_npcProjections.Clear();
 	}
 
@@ -167,11 +172,13 @@ public sealed partial class InfiniteWorldSystem
 				continue;
 			if (next.ContainsGlobalRange(group.Left, group.Right))
 			{
-				foreach (NpcAnchor member in group.Members)
-					SetNpcIndex(member.Entity, true);
 				// 客户端预测可能让一个部件先越过边界，整组仍以本次服务端投影为准。
-				if (Main.netMode == NetmodeID.Server)
-					QueueNpcProjection(group, next);
+				foreach (NpcAnchor member in group.Members)
+				{
+					SetNpcIndex(member.Entity, true);
+					if (Main.netMode == NetmodeID.Server)
+						_npcProjections.Add((member.Slot, member.Type, true));
+				}
 				continue;
 			}
 			_suspendedNpcGroups.Add(group);
@@ -180,21 +187,9 @@ public sealed partial class InfiniteWorldSystem
 				ReservedNpcSlots.Add(member.Slot);
 				member.Entity.active = false;
 				SetNpcIndex(member.Entity, false);
+				if (Main.netMode == NetmodeID.Server)
+					_npcProjections.Add((member.Slot, member.Type, false));
 			}
-			if (Main.netMode == NetmodeID.Server)
-				QueueNpcProjection(group, null);
-		}
-	}
-
-	private void QueueNpcProjection(NpcGroup group, ActiveWindow? destination)
-	{
-		foreach (NpcAnchor member in group.Members)
-		{
-			NPC npc = member.Entity;
-			float x = 0f;
-			if (destination != null)
-				x = npc.position.X + (destination.ToLocalX(member.X) - member.LocalX) * EntityTilePixels;
-			_npcProjections.Add(new((byte)member.Slot, member.Type, destination != null, member.MechQueen, x, npc.realLife));
 		}
 	}
 
@@ -210,8 +205,6 @@ public sealed partial class InfiniteWorldSystem
 
 			// 先验证整个批次。若第三方绕开原版分配器重用槽位，不覆盖新实例，也不恢复半个身体。
 			bool restore = !expired && CanRestoreNpcGroup(group);
-			if (restore && Main.netMode == NetmodeID.Server)
-				QueueNpcProjection(group, next);
 			foreach (NpcAnchor member in group.Members)
 			{
 				ReservedNpcSlots.Remove(member.Slot);
@@ -223,6 +216,8 @@ public sealed partial class InfiniteWorldSystem
 				npc.active = true;
 				SetNpcIndex(npc, true);
 				if (member.MechQueen) NPC.mechQueen = member.Slot;
+				if (Main.netMode == NetmodeID.Server)
+					_npcProjections.Add((member.Slot, member.Type, true));
 			}
 			_suspendedNpcGroups.RemoveAt(i);
 		}
@@ -264,75 +259,114 @@ public sealed partial class InfiniteWorldSystem
 		else if (!active && NPC.mechQueen == slot) NPC.mechQueen = -1;
 	}
 
-	private void ReceiveNpcProjection(ReadOnlySpan<NpcProjection> changes)
+	private NpcProjection[] CaptureNpcProjection()
 	{
-		_npcProjections.Clear();
-		_incomingNpcSlots.Clear();
-		foreach (NpcProjection change in changes)
+		// ShiftEntities和挂起组回投均已完成，直接取新帧真值，不再另算一次偏移。
+		NpcProjection[] batch = new NpcProjection[_npcProjections.Count];
+		for (int i = 0; i < batch.Length; i++)
 		{
-			NPC npc = Main.npc[change.Slot];
-			if (!change.Restore)
-			{
-				if (npc.type == change.Type && npc.life > 0 && npc.TryGetGlobalNPC(out InfiniteWorldSegmentNpc link))
-					link.Suspended = true;
-				npc.active = false;
-				SetNpcIndex(npc, false);
-				continue;
-			}
-
-			// 中途加入的客户端没有原实例，交给接下来的原版SyncNPC创建并接收ExtraAI。
-			_incomingNpcSlots.Add(change.Slot);
-			_npcProjections.Add(change);
-			if (!npc.active && npc.type == change.Type && npc.life > 0 &&
-				npc.TryGetGlobalNPC(out InfiniteWorldSegmentNpc state) && state.Suspended)
-			{
-				state.Suspended = false;
-				MoveNpcProjection(npc, change.PixelX - npc.position.X);
-				npc.active = true;
-			}
+			(int slot, int type, bool restore) = _npcProjections[i];
+			NPC npc = Main.npc[slot];
+			bool present = restore && npc.active && npc.type == type && npc.life > 0;
+			batch[i] = new((byte)slot, type, present ? new NpcRestore(npc) : null);
+			if (npc.boss && Mod.Logger.IsDebugEnabled)
+				Mod.Logger.Debug($"NpcProjection capture revision={_layoutRevision} slot={slot} type={type} restore={present} x={npc.position.X}");
 		}
+		return batch;
 	}
 
-	internal void CompleteNpcProjection(long revision)
+	private void ReceiveNpcProjection(InfiniteWorldWindowSyncState state)
 	{
-		if (UsesRemoteWindowState && revision == _receivedLayoutRevision)
+		// WorldData可能先应用同一版列映射，但不携带一次性的NPC批次。
+		if (state.Revision != _receivedLayoutRevision || state.Revision <= _receivedNpcRevision || state.Npcs.IsEmpty)
+			return;
+
+		_receivedNpcRevision = state.Revision;
+		_traceNpcSync.Clear();
+		foreach (NpcProjection change in state.Npcs.Span)
+			_incomingNpcSlots.Add(change.Slot);
+		try
 		{
-			foreach (NpcProjection change in _npcProjections)
+			foreach (NpcProjection change in state.Npcs.Span)
 			{
 				NPC npc = Main.npc[change.Slot];
-				if (!npc.active || npc.type != change.Type)
+				if (change.Restore is not NpcRestore snapshot)
+				{
+					if (npc.type == change.Type && npc.life > 0 && npc.TryGetGlobalNPC(out InfiniteWorldSegmentNpc link))
+						link.Suspended = true;
+					npc.active = false;
+					SetNpcIndex(npc, false);
 					continue;
-				npc.realLife = change.RealLife;
-				SetNpcIndex(npc, true);
-				if (change.MechQueen) NPC.mechQueen = change.Slot;
+				}
+				RestoreProjectedNpc(npc, snapshot);
+				if (Mod.Logger.IsDebugEnabled)
+					_traceNpcSync.Add(change.Slot);
 			}
+			// ExtraAI可能按realLife或Boss索引查找其他部件，先把全组放回原槽。
+			foreach (NpcProjection change in state.Npcs.Span)
+			{
+				if (change.Restore is { ExtraAI.Length: > 0 } snapshot)
+					NPCLoader.ReceiveExtraAI(Main.npc[change.Slot], snapshot.ExtraAI);
+			}
+			Mod.Logger.Debug($"NpcProjection receive peer={Main.myPlayer} packetRevision={state.Revision} layoutRevision={_receivedLayoutRevision} count={state.Npcs.Length}");
+		}
+		finally
+		{
 			_incomingNpcSlots.Clear();
-			_npcProjections.Clear();
 		}
 	}
 
-	private void SyncProjectedNpcs()
+	private static void RestoreProjectedNpc(NPC npc, NpcRestore snapshot)
 	{
-		// 原版广播会按距离和netSkip过滤普通部件。恢复批次逐连接发送原版包，保留tML ExtraAI。
-		Span<bool> restoring = stackalloc bool[Main.maxNPCs];
-		restoring.Clear();
-		foreach (NpcProjection change in _npcProjections)
-			restoring[change.Slot] = change.Restore;
+		bool suspended = npc.TryGetGlobalNPC(out InfiniteWorldSegmentNpc link) && link.Suspended && npc.life > 0;
+		int oldType = npc.active ? npc.type : -1;
+		if (npc.netID == snapshot.NetId && (npc.active || suspended))
+		{
+			if (suspended) link.Suspended = false;
+			MoveNpcProjection(npc, snapshot.Position.X - npc.position.X);
+			npc.active = true;
+		}
+		else
+		{
+			// 中途加入或预测出窗的客户端可能没有原实例，沿用SyncNPC的缩放参数。
+			SetNpcIndex(npc, false);
+			npc.active = true;
+			npc.SetDefaults(snapshot.NetId, new NPCSpawnParams
+			{
+				playerCountForMultiplayerDifficultyOverride = snapshot.PlayerCount,
+				strengthMultiplierOverride = snapshot.Strength
+			});
+		}
+		npc.netOffset = Vector2.Zero;
+		npc.position = snapshot.Position;
+		npc.velocity = snapshot.Velocity;
+		npc.target = snapshot.Target == ushort.MaxValue ? 0 : snapshot.Target;
+		npc.direction = snapshot.Flags[0] ? 1 : -1;
+		npc.directionY = snapshot.Flags[1] ? 1 : -1;
+		npc.spriteDirection = snapshot.Flags[2] ? 1 : -1;
+		npc.SpawnedFromStatue = snapshot.Flags[3];
+		if (npc.SpawnedFromStatue) npc.value = 0f;
+		npc.life = snapshot.Flags[5] ? npc.lifeMax : snapshot.Life;
+		snapshot.AI.CopyTo(npc.ai, 0);
+		if (oldType >= 0 && oldType != npc.type) npc.TransformVisuals(oldType, npc.type);
+		if (Main.npcCatchable[npc.type]) npc.releaseOwner = snapshot.ReleaseOwner;
+		npc.realLife = snapshot.RealLife;
+		SetNpcIndex(npc, true);
+		if (snapshot.Flags[4]) NPC.mechQueen = npc.whoAmI;
+	}
+
+	private void SyncUnprojectedNpcs()
+	{
+		Span<bool> projected = stackalloc bool[Main.maxNPCs];
+		projected.Clear();
+		foreach ((int slot, int type, bool restore) in _npcProjections)
+			projected[slot] = restore && Main.npc[slot].type == type;
 		for (int slot = 0; slot < Main.maxNPCs; slot++)
 		{
-			if (!Main.npc[slot].active && !restoring[slot])
-				continue;
-			if (!restoring[slot])
-			{
+			if (Main.npc[slot].active && !projected[slot])
 				NetMessage.SendData(MessageID.SyncNPC, number: slot);
-				continue;
-			}
-			for (int peer = 0; peer < Main.maxPlayers; peer++)
-			{
-				if (NetMessage.buffer[peer].broadcast && Netplay.Clients[peer].IsConnected())
-					NetMessage.SendData(MessageID.SyncNPC, peer, number: slot);
-			}
 		}
+		_npcProjections.Clear();
 	}
 
 	private static void MoveNpcProjection(NPC npc, float pixels)

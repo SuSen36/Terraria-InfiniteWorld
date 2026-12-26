@@ -102,6 +102,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	private int _windowSyncTimer;
 	private long _layoutRevision;
 	private long _receivedLayoutRevision = -1;
+	private (long Revision, byte[] Bytes, int Next) _layoutFragments;
 	private GlobeIndex _globes = new();
 	private bool _importLegacyGlobes;
 	private ActiveWindow? _lastSyncedLayout;
@@ -177,6 +178,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		Mod.Logger.Debug($"LiquidData snapshot ID range: 0..{TileSnapshotAdapter.MaxLiquidType}.");
 		LoadMapLighting();
 		RegisterGameplayCompatibilityHooks();
+		RegisterTownNpcHomeHooks();
 		WriteTagOrig writeTag = TagIO.ToStream;
 		MonoModHooks.Add(writeTag.Method, new WriteTagHook(WriteWorldTag));
 		On_Sign.TextSign += OnSignTextChanged;
@@ -259,6 +261,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		_preloadCountdown = 0;
 		_layoutRevision = 0;
 		_receivedLayoutRevision = -1;
+		_layoutFragments = default;
 		_outgoingLayout = null;
 		_lastLayoutAttempt = null;
 		_layoutWaitLogs.Clear();
@@ -1113,6 +1116,13 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		{
 			InfiniteWorldPlayer peer = Main.player[playerNumber].GetModPlayer<InfiniteWorldPlayer>();
 			blocked = RejectWorldPacket(peer, (messageType, reader));
+		}
+		else if (UsesRemoteWindowState && IsInfiniteWorld && messageType == MessageID.SyncNPC && _traceNpcSync.Count != 0)
+		{
+			// tML会为下一个接收器重置读指针。原版23号包本身没有布局版本。
+			int slot = reader.ReadInt16();
+			if (_traceNpcSync.Remove(slot))
+				Mod.Logger.Debug($"NpcProjection next SyncNPC peer={Main.myPlayer} slot={slot} x={reader.ReadSingle()} projectedRevision={_receivedNpcRevision} layoutRevision={_receivedLayoutRevision}");
 		}
 		else if (UsesRemoteWindowState && IsInfiniteWorld && messageType == MessageID.InvasionProgressReport)
 		{
@@ -2330,6 +2340,35 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			ImproveGameCompat.Instance?.Receive(reader, window);
 	}
 
+	internal InfiniteWorldWindowSyncState? ReadWindowFragment(BinaryReader reader)
+	{
+		long revision = reader.ReadInt64();
+		int length = reader.ReadInt32();
+		int offset = reader.ReadInt32();
+		// 每个槽的ExtraAI至多一个原版包，另留布局、群系和定长状态空间。
+		int maxLayoutBytes = (Main.maxNPCs + 16) * ushort.MaxValue;
+		if (revision < 0 || length <= InfiniteWorldNet.LayoutFragmentBytes || length > maxLayoutBytes || (uint)offset >= length)
+			throw new InvalidDataException("Invalid layout fragment bounds.");
+		if (offset == 0)
+			_layoutFragments = (revision, new byte[length], 0);
+		if (_layoutFragments.Revision != revision || _layoutFragments.Bytes?.Length != length || _layoutFragments.Next != offset)
+			throw new InvalidDataException("Out-of-order layout fragment.");
+		int count = Math.Min(InfiniteWorldNet.LayoutFragmentBytes, length - offset);
+		int read = reader.Read(_layoutFragments.Bytes, offset, count);
+		if (read != count) throw new EndOfStreamException();
+		_layoutFragments.Next += count;
+		InfiniteWorldWindowSyncState? state = null;
+		if (_layoutFragments.Next == length)
+		{
+			using BinaryReader complete = new(new MemoryStream(_layoutFragments.Bytes, writable: false));
+			_layoutFragments = default;
+			state = InfiniteWorldWindowSyncState.Read(complete, (Main.maxTilesX, Main.maxTilesY));
+			if (state.Value.Revision != revision || complete.BaseStream.Position != length)
+				throw new InvalidDataException("Layout fragment revision or length mismatch.");
+		}
+		return state;
+	}
+
 	internal void ReceiveWindowState(InfiniteWorldWindowSyncState state)
 	{
 		if (UsesRemoteWindowState)
@@ -2343,6 +2382,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 
 		ActiveWindow next = state.Layout!;
+		if (!state.Npcs.IsEmpty && Mod.Logger.IsDebugEnabled)
+			Mod.Logger.Debug($"NpcProjection incoming peer={Main.myPlayer} packetRevision={state.Revision} previousLayout={_receivedLayoutRevision} count={state.Npcs.Length}");
 		if (state.Revision < _receivedLayoutRevision)
 			return;
 		bool layoutChanged = _window == null || !_window.Columns.SequenceEqual(next.Columns);
@@ -2391,12 +2432,12 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 					Main.LocalPlayer.CloseSign();
 				VanillaPersistenceAdapter.RemapWindowObjects(previous!, next);
 				ShiftEntities(previous!, next);
-				ReceiveNpcProjection(state.Npcs.Span);
 				RemapLocalTiles(transition);
 				MagicStorageCompat.Instance?.RebuildLinks();
 				mapLightTransition.CompleteMove(next);
 			}
 
+			ReceiveNpcProjection(state);
 			if (shouldRefreshClientMap)
 			{
 				if (_initialized)
@@ -2410,7 +2451,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 			if (_initialized)
 			{
-				InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
+				RefreshProjectedHomes();
 				Main.LocalPlayer.GetModPlayer<InfiniteWorldPlayer>().TryRestoreSavedSpawnPlacement(this);
 			}
 
@@ -2421,7 +2462,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		{
 			RestoreActiveWindow();
 			Main.PylonSystem.RequestImmediateUpdate();
-			InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
+			RefreshProjectedHomes();
 		}
 	}
 
@@ -2491,7 +2532,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				peer.Handoff = new LayoutHandoff(LayoutPhase.AwaitingProjection, Main.GameUpdateCount, state.Revision) { Source = previous };
 		}
 		if (transition != null && _npcProjections.Count != 0)
-			state = state with { Npcs = _npcProjections.ToArray() };
+			state = state with { Npcs = CaptureNpcProjection() };
 		InfiniteWorldNet.SendWindowState(state);
 		if (transition != null)
 		{
@@ -2525,16 +2566,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			if (Main.player[i].active)
 				NetMessage.SendData(MessageID.PlayerControls, number: i);
 		}
-		SyncProjectedNpcs();
-		// 保留原段的连接也会收到实体包，不能只靠参与握手的玩家才收到的LayoutReady。
-		if (_npcProjections.Count != 0)
-		{
-			ModPacket complete = Mod.GetPacket();
-			complete.Write((byte)InfiniteWorldPacketType.NpcProjectionComplete);
-			complete.Write(_layoutRevision);
-			complete.Send();
-			_npcProjections.Clear();
-		}
+		SyncUnprojectedNpcs();
 		_pendingLayoutSections = false;
 		FinishLayoutSync(_layoutRevision);
 	}
@@ -3340,7 +3372,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().RestoreCurrentWindow(_window!);
 		RequestMapRedraw();
 
-		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
+		RefreshProjectedHomes();
 		RestorePlayerAnchors(playerAnchors, next);
 		mapLightTransition.CompleteMove(next);
 		SyncWindowStateIfNeeded(force: true, transition);

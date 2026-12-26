@@ -223,12 +223,20 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 			InfiniteWorldNet.SendPlayerPosition(Player.whoAmI, state, toWho, fromWho);
 		}
 
+		// newPlayer只在加入方客户端为真。服务端首次广播该玩家时，fromWho才是被排除的加入者；反向补发老玩家不能重复发索引。
+		if (Main.netMode == NetmodeID.Server && toWho == -1 && fromWho == Player.whoAmI &&
+			(uint)fromWho < Main.maxPlayers && Netplay.Clients[fromWho].State == InfiniteWorldSystem.PlayingState)
+		{
+			InfiniteWorldSystem world = ModContent.GetInstance<InfiniteWorldSystem>();
+			if (world.IsInfiniteWorld)
+				world.SendPylonIndex(fromWho);
+		}
+
 		if (Main.netMode == NetmodeID.Server && newPlayer && ModContent.GetInstance<InfiniteWorldSystem>().TryGetWindowState(out InfiniteWorldWindowSyncState windowState))
 		{
 			InfiniteWorldNet.SendWindowState(windowState, toWho);
 			if (windowState.IsInfiniteWorld)
 			{
-				ModContent.GetInstance<InfiniteWorldSystem>().SendPylonIndex(toWho);
 				ModContent.GetInstance<InfiniteWorldSystem>().SendTownRoster(toWho);
 				ImproveGameCompat.Instance?.Send(windowState.Revision, toWho);
 			}

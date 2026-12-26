@@ -40,7 +40,13 @@ public sealed class ChunkGenerator : IChunkGenerator
 	private TerrainProfile? _runtimeProfile;
 	private readonly BiomeBlender _biomeBlender;
 
-	/// <summary>生成器版本号。算法变更时递增，用于校验部分生成的区块能否继续推进。</summary>
+	/// <summary>
+	/// 区域批次层链ID。各Pass经<see cref="Passes.ChunkGenPass.InputVersion"/>按此序串接
+	/// <see cref="World.RegionalTerrain"/>层链，中间值不可单独变动或复用，否则与相邻Pass编号冲突；
+	/// 算法变更时只允许末尾追加新Pass或递增<see cref="GeneratorVersion"/>。
+	/// 持久化校验只比对<see cref="GeneratorVersion"/>单值：chunk版本不匹配即整体重置重生成。
+	/// 88与90为仓库创建前已删除的Pass保留的空号；23同为空号（原占位常量已删除）。空号不得复用。
+	/// </summary>
 	public const int RegionalTerrainVersion = 10;
 	public const int RegionalSandPatchesVersion = 11;
 	public const int RegionalTunnelsVersion = 12;
@@ -54,7 +60,6 @@ public sealed class ChunkGenerator : IChunkGenerator
 	public const int RegionalRockLayerCavesVersion = 20;
 	public const int RegionalSurfaceCavesVersion = 21;
 	public const int RegionalWavyCavesVersion = 22;
-	public const int FramedWavyCavesVersion = 23;
 	public const int RegionalSnowVersion = 24;
 	public const int RegionalGrassVersion = 25;
 	public const int RegionalJungleVersion = 26;

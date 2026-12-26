@@ -14,6 +14,7 @@ public sealed partial class InfiniteWorldSystem
 	private sealed record PotionRequest(uint Id, bool Returning, ReturnPoint Origin, Action Perform)
 	{
 		internal long? DepartureLeft { get; init; }
+		internal long? StartX { get; init; }
 		internal readonly long Started = Stopwatch.GetTimestamp();
 		internal ulong RetryAt;
 		internal ReturnPoint? ConfirmedOrigin;
@@ -69,7 +70,7 @@ public sealed partial class InfiniteWorldSystem
 			}
 		}
 
-		long? originX = request.Returning ? peer.Portal?.Home.X : request.Origin.X;
+		long performStart = Stopwatch.GetTimestamp();
 		if (ready && request.Returning && peer.Portal is ReturnPortal gate && _window!.ContainsGlobal(gate.Origin.X, 0)
 			&& (!UsesRemoteWindowState || request.ConfirmedOrigin == gate.Origin))
 		{
@@ -95,11 +96,14 @@ public sealed partial class InfiniteWorldSystem
 				_potionSpawn = null;
 			}
 		}
+		long performEnd = Stopwatch.GetTimestamp();
 		if (ready && _potionRequest == null)
 		{
 			_potionLighting = (request.Id, request.Started);
-			Mod.Logger.Info($"ReturnPotion {request.Id} return={request.Returning} origin={originX} target={request.Ready?.Tile.X ?? request.Origin.X} " +
-				$"total={Stopwatch.GetElapsedTime(request.Started).TotalMilliseconds:F1}ms");
+			long revision = UsesRemoteWindowState ? _receivedLayoutRevision : _layoutRevision;
+			Mod.Logger.Info($"ReturnPotion {request.Id} return={request.Returning} origin={request.StartX} target={request.Ready?.Tile.X ?? request.Origin.X} " +
+				$"bed={request.Ready?.IsBed} revision={revision} readyMs={Stopwatch.GetElapsedTime(request.Started, performStart).TotalMilliseconds:F1} " +
+				$"performMs={Stopwatch.GetElapsedTime(performStart, performEnd).TotalMilliseconds:F1}");
 		}
 	}
 
