@@ -38,7 +38,7 @@ public sealed class IceBiomePass : BiomePass
 			bool isTailRow = row >= fringe;
 			if (isTailRow)
 			{
-				// 尾巴可以越过当前行的雪带和 Snow.Bottom，biome 仍按雪带边界标记。
+				// 尾巴可以越过当前行的雪带和Snow.Bottom，biome仍按雪带边界标记。
 				(int tailLeft, int tailRight) = tailRowBounds[row - fringe];
 				firstColumn = Math.Min(firstColumn, tailLeft);
 				rowEndColumn = Math.Max(rowEndColumn, tailRight);
@@ -160,7 +160,7 @@ public sealed class IceBiomePass : BiomePass
 				int bottom = (settings.Remix ? settings.Height - 250 : profile.PublishedLevels!.Lava) - BiomeStream.SnowFloorOffset;
 				_rows = new (int, int)[bottom + 1];
 				Fringe = bottom;
-				// 首行最多移动 5 格，以后每行经平滑和漂移最多再移动 3 格。
+				// 首行最多移动5格，以后每行经平滑和漂移最多再移动3格。
 				int reach = 5 + 3 * bottom;
 				long first = (long)Int128.Max(long.MinValue, target.Start - reach);
 				long last = (long)Int128.Min(long.MaxValue, target.Start + width - 1 + reach);

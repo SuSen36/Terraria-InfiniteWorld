@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.ModLoader;
+using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
@@ -48,7 +49,7 @@ public sealed partial class InfiniteWorldSystem
 			{
 				entity.position.X = Math.Clamp(entity.position.X, _left, _right - entity.width);
 				entity.oldPosition.X = entity.position.X;
-				// Kill 会触发爆炸和子弹幕。新生投射物在原版首次同步前只修正出生点。
+				// Kill会触发爆炸和子弹幕。新生投射物在原版首次同步前只修正出生点。
 				if (entity is not Projectile)
 					entity.velocity.X = 0f;
 				else if (entity == Anchor)
@@ -57,7 +58,7 @@ public sealed partial class InfiniteWorldSystem
 		}
 	}
 
-	// 只在本次原版更新期间保留起点。AI 可以改写 oldPosition，掉落物也不会逐帧维护它。
+	// 只在本次原版更新期间保留起点。AI可以改写oldPosition，掉落物也不会逐帧维护它。
 	private readonly ref struct SegmentUpdate
 	{
 		private readonly InfiniteWorldSystem? _system;
@@ -88,6 +89,7 @@ public sealed partial class InfiniteWorldSystem
 
 	public override void PostSetupContent()
 	{
+		ChunkGenTasks.Load(ModContent.GetContent<ModSystem>());
 		if (!_segmentEntityHooksRegistered)
 		{
 			_segmentEntityHooksRegistered = true;
@@ -96,13 +98,13 @@ public sealed partial class InfiniteWorldSystem
 				using SegmentUpdate update = new(this, projectile);
 				orig(projectile, index);
 			};
-			// 每次 extraUpdates 都先移动再结算伤害，不能等整帧结束。
+			// 每次extraUpdates都先移动再结算伤害，不能等整帧结束。
 			On_Projectile.HandleMovement += (On_Projectile.orig_HandleMovement orig, Projectile projectile, Vector2 wetVelocity, out int width, out int height) =>
 			{
 				orig(projectile, wetVelocity, out width, out height);
 				ConstrainUpdatingEntity(projectile);
 			};
-			// 原版爆炸自伤分支绕过 CanHitPlayer 和 CanHitPvp。
+			// 原版爆炸自伤分支绕过CanHitPlayer和CanHitPvp。
 			On_Projectile.BombsHurtPlayers += (orig, projectile, hitbox, index) =>
 			{
 				if (CanInteractInSegment(projectile, Main.player[index]))
@@ -111,7 +113,7 @@ public sealed partial class InfiniteWorldSystem
 			On_NPC.GetAvailableNPCSlot += SelectUnreservedNpcSlot;
 			On_NPC.UpdateNPC += (orig, npc, index) =>
 			{
-				// 同批次的原版 SyncNPC 逐个到达。最后一个部件到达前不能运行自毁判定。
+				// 同批次的原版SyncNPC逐个到达。最后一个部件到达前不能运行自毁判定。
 				if (!_incomingNpcSlots.Contains(index))
 				{
 					using SegmentUpdate update = new(this, npc);
@@ -119,13 +121,13 @@ public sealed partial class InfiniteWorldSystem
 					orig(npc, index);
 				}
 			};
-			// 两条碰撞路径在 FindFrame 前汇合，之后才更新轨迹和同步位置。
+			// 两条碰撞路径在FindFrame前汇合，之后才更新轨迹和同步位置。
 			On_NPC.FindFrame += (orig, npc) =>
 			{
 				ConstrainUpdatingEntity(npc);
 				orig(npc);
 			};
-			// 原版在 GlobalItem.PostUpdate 之后才叠加湿地或常规速度。
+			// 原版在GlobalItem.PostUpdate之后才叠加湿地或常规速度。
 			On_Item.UpdateItem += (orig, item, index) =>
 			{
 				using SegmentUpdate update = new(this, item);
@@ -141,7 +143,7 @@ public sealed partial class InfiniteWorldSystem
 			segment.Constrain(entity);
 		else if (source is EntitySource_Parent { Entity: Player or NPC or Projectile } parent && EntityWindow is ActiveWindow window)
 		{
-			// 父实体可能在 AI 内先瞬移再生成子实体，仍应使用本次更新起点。
+			// 父实体可能在AI内先瞬移再生成子实体，仍应使用本次更新起点。
 			if (segment.Anchor != parent.Entity || segment.Window != window)
 				segment = new EntitySegment(parent.Entity, window);
 			segment.Constrain(entity);

@@ -39,8 +39,8 @@
 
 ## P1：世界生成和 chunk 生命周期
 
-- [x] 原版 pass 重定向写入：已重构为 `PassLayer` 发布链——各 pass 经 `ChunkGenContext.GetPassInput` 借用前层状态、完成后由 `RegionalTerrain.PublishLayer` 发布当层，在 chunk 管线内按阶段推进，无独立临时世界（`RegionalMarbleVersion=32`，`GeneratorVersion=RegionalFinalCleanupVersion=115`）；原 `REDIRECTED_WORLDGEN.md` 计划被该实现取代。
-- [x] 对照 `AddGenerationPass` 全列表建立清单：`tools/InitialPassInventory.md` 已覆盖母本 107 项与区块注册 107 项的对照（母本序/注册序/执行序/合并职责），配套 `Test-InitialPass.ps1` 前缀逐格验收（`tools/InitialPassParity.md`）；世界边缘依赖标注见《群系判定世界边缘依赖审计_2026-12-19.md》《NPC生成世界边缘依赖审计_2026-12-19.md》，且大部分已适配落地（`OceanDepths` 运行时海岸挂钩、`PatchCoastalSpawns`）。
+- [x] 原版 pass 重定向写入：已重构为 `PassLayer` 输入链——各 pass 经 `ChunkGenContext.GetPassInput` 与 `PassLayer.ReadOwnerInputBefore` 借用前层状态、完成后由 `RegisterSource` 登记到 `RegionalTerrain._inputs`，在 chunk 管线内按阶段推进，无独立临时世界（`RegionalMarbleVersion=32`，`GeneratorVersion=RegionalFinalCleanupVersion=115`）；原 `REDIRECTED_WORLDGEN.md` 计划被该实现取代。
+- [x] 对照 `AddGenerationPass` 全列表建立清单：`tools/InitialPassInventory.md` 为历史快照，覆盖母本 107 项与当时区块注册 107 项的对照（母本序/注册序/执行序/合并职责；当前工作树为 95 个去重注册类、105 次注册调用），配套 `Test-InitialPass.ps1` 前缀逐格验收（`tools/InitialPassParity.md`）；世界边缘依赖标注见《群系判定世界边缘依赖审计_2026-12-19.md》《NPC生成世界边缘依赖审计_2026-12-19.md》，且大部分已适配落地（`OceanDepths` 运行时海岸挂钩、`PatchCoastalSpawns`）。
 - [ ] 收尾两项边缘依赖适配：钓鱼链未适配、火星探测器 399 按兵不动（见《NPC生成世界边缘依赖审计_2026-12-19.md》§七）。
 - [x] 将海洋、微光、猩红/腐化蔓延、硬模式 V 型转化落地为可持久化的全局状态：海洋运行时海岸（`InfiniteWorldSystem.Coast.cs`，`IsCoastColumn`/气候掩码）、微光（`ShimmerPass`，`RegionalShimmerVersion=48`，`ShimmerCenter`）、邪恶蔓延（生成期 `EvilSpread` + 运行时 `_spreadSources`）、硬模式 V 型条带（`RunHardmodeStripe` + `_stripeRanges` 持久化）；丛林神庙由 `JungleTemplePass` 覆盖；地牢入口/NPC、城镇 NPC 房屋、血肉墙已独立成系统（`InfiniteWorldSystem.DungeonEntrance/DungeonNpc`、`InfiniteWorldTownNpcHome`、`InfiniteWorldWallOfFlesh`）。
 - [ ] 陨石运行时 chunk 化：仅有生成期密度常量（`GenDensity.Meteorite`），砸祭坛后的陨石坠落定位仍按原版世界宽度随机，未按全局 X 适配。
@@ -48,6 +48,9 @@
 - [x] 脏 chunk 跟踪：`DirtyChunkTracker` + `DirtyChunkTileSystem`（GlobalTile 钩子），仅 dirty chunk 参与保存与刷新（`InfiniteWorldSystem.FlushWindowChunks`）。
 
 ## P2：存档、恢复和开放兼容性
+
+- [ ] Better Potions 1.3.2只在`PostWorldGen`向初始窗口宝箱注入药水；远区新生成的宝箱缺少该模组的药水，合成不受影响。见[兼容评估](docs/附属模组兼容评估_BetterPotions_2026-12-25.md)。
+- [ ] Grave Potion兼容包：BetterPotions的`GravePotionPlayer.gravePotionPos`在`Kill`时直接存局部`Player.position`，无持久化与网络同步；死后移窗再喝会误传到当前窗口相同局部坐标并清零真值。方案：`Core/Compat`新增`[ExtendsFromMod("BetterPotions")]`弱依赖兼容类（沿用`ImproveGameCompat`模式），死亡时经`ReturnPoint.Capture`捕获全局真值并随玩家数据持久化、联机同步；喝药生效前判`_window.ContainsGlobal`，目标列不在窗口时先按`ReturnPotion`流程`TryPrepareRespawnWindow`移窗，再`ToLocalX`投影回写`gravePotionPos`放行原`UseStyle`；不复制其源码（AGPL-3.0）。零生成风险。见[兼容评估](docs/附属模组兼容评估_BetterPotions_2026-12-25.md)。
 
 - [x] 为 `.twld` chunk 存储增加 schema version：当前写入`ChunkFormatVersion = 4`，可读取3/4，版本不支持或校验和不符时抛 `InvalidDataException` 拒绝加载（`ChunkSerializer.LoadTag`）。
 - [x] 损坏 chunk 隔离：`TwldChunkStore.LoadWorldData` 已按单个 chunk 反序列化 try/catch 跳过并计数（`skippedChunkCount`，`:166-188`），容器级损坏以 `chunksContainerCorrupted` 显式上报（`:148-162`），不再整体阻断加载。
@@ -65,3 +68,4 @@
 
 - [x] 修正文档与实际布局的矛盾（路径 a，2026-12-21）：实测 248 个 .cs 全部位于 `Core/` 下（无顶级 `Systems/`），219 个引用 tModLoader 运行时（`Core/Chunks` 160/167、`Core/Systems` 45/47）——「Core 纯 .NET」从未成立。AGENTS.md §5 已改写为描述实际布局（`Core/{Biomes,Chunks,Persistence,Systems,World}`，结构生成器在 `Chunks/Passes/Structures/`，无 `Core/Structures` 目录），README 目录树同步更正。
 - [ ] 目录整顿（路径 b）：把 `Core/Systems/`（ModSystem 运行时集成层）拆为顶级 `Systems/`，实现「引擎层 / 集成层」的目录级隔离（实测 249 个文件引用 `TerrariaInfiniteWorld.Core.*` 命名空间，属大 churn）；在收到首个外部 PR 前完成即可，作为独立任务立项。另：改名为社区惯例的 `Common/` 已评估否决——语义更错位（社区 `Common/` 是系统/钩子层而非内核；开源先例 CalamityModPublic 按内容域铺平、不用 Common），且 .tmod 发布物无文件夹概念、零打包收益。
+- [x] 清理`PotsPass.cs`中未接入的旧逐格实现（2026-12-25）：移除`FindPotRow`等7个私有方法和专用常量。`SaltStyleBase`仅供旧`ResolveStyle`使用；在役的`Generate`内联判定样式，保留`UndergroundDecoration.Apply → Generate → TryLatePot`。

@@ -51,7 +51,7 @@ internal static class CaveWallSpread
         state._caveCount = state._caveRock = state._caveIce = state._caveSand = state._caveLava = state._caveShroom = 0;
         state._caveFrontier.Clear();
         state._caveFrontier.Push(new Point(x, y));
-        // 母本只给非实心格去重。不同路径碰到同一块岩壁会分别计入 rockCount。
+        // 母本只给非实心格去重。不同路径碰到同一块岩壁会分别计入rockCount。
         while (state._caveCount < state._caveLimit && state._caveFrontier.TryPop(out Point point))
         {
             x = point.X;

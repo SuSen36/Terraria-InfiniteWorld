@@ -9,11 +9,11 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
 /// <summary>
-/// 原版 "Planting Trees"（AddGenPasses 顺序 #75，）中 AddTrees 的普通树部分。
-/// 帧布局逐字移植 WorldGen.GrowTree（）：树干/枝/冠全部是 type=5 的多帧 tile。
-/// 每棵树的随机序列只由锚点 globalX 派生，形态是纯函数；相邻 chunk 重放同一锚点得到同一棵树，
-/// 各自只写入落在本 chunk 的帧，因此 ±2 列的跨 chunk 树枝/树冠无缝。
-/// 原版 genRand 是全局顺序流，这里以每树独立计数器哈希替代，Next 调用次序与原版逐行一致。
+/// 原版 "Planting Trees"（AddGenPasses顺序 #75，）中AddTrees的普通树部分。
+/// 帧布局逐字移植WorldGen.GrowTree（）：树干/枝/冠全部是type=5的多帧tile。
+/// 每棵树的随机序列只由锚点globalX派生，形态是纯函数；相邻chunk重放同一锚点得到同一棵树，
+/// 各自只写入落在本chunk的帧，因此 ±2列的跨chunk树枝/树冠无缝。
+/// 原版genRand是全局顺序流，这里以每树独立计数器哈希替代，Next调用次序与原版逐行一致。
 /// </summary>
 public sealed class PlantingTreesPass : ChunkGenPass
 {
@@ -32,7 +32,7 @@ public sealed class PlantingTreesPass : ChunkGenPass
     private const int EpicRadiusLimit = 50;
     // 两个内带的树根、枝和净空检查由同一条交界带隔开，不丢弃任何候选列。
     private const int BoundaryHalfWidth = TreeHalfWidth * 2;
-	// 母本每列平均前进 1 + 1/3 + 1/4，倒数是逐列访问密度。
+	// 母本每列平均前进1 + 1/3 + 1/4，倒数是逐列访问密度。
 	private const double VisitedColumnWeight = 12.0 / 19;
 
 	private readonly int _regionalVersion;
@@ -168,7 +168,7 @@ public sealed class PlantingTreesPass : ChunkGenPass
                 bool palm = exposed && coastal && ground.LiquidAmount == 0 && domain.HashFloat(y, PalmRollSalt) < palmChance;
                 if (palm && (ground.TileType is 53 or 234 or 116 or 112 || settings.DecorationRules.CanGrowModPalmTree(ground.TileType)))
                     layer.GrowPalmTree(x, y, new Random(domain.HashRange(y, PalmRngSaltBase, 0, int.MaxValue)));
-                // 不替代地下蘑菇、丛林、灰烬及模组树种的生长规则，也不限制 Remix 地下分支。
+                // 不替代地下蘑菇、丛林、灰烬及模组树种的生长规则，也不限制Remix地下分支。
                 if (!underground && !exposed && ground.TileType is (TileID.Grass or TileID.CorruptGrass or
                     TileID.CrimsonGrass or TileID.HallowedGrass or TileID.SnowBlock or TileID.GolfGrass or TileID.GolfGrassHallowed)) continue;
                 if (!settings.StructureRules.SupportsTree(ground.TileType)) continue;
@@ -206,7 +206,7 @@ public sealed class PlantingTreesPass : ChunkGenPass
 		ushort groundType = GroundType(ctx, globalX, groundY);
 		if (groundType == TileID.Grass && rng.Next(20) == 0)
 		{
-			// 原版命中后走 GrowTreeWithSettings；此处该 Next(2) 不能省，它占位原版分支内的 rng 消耗
+			// 原版命中后走GrowTreeWithSettings；此处该Next(2) 不能省，它占位原版分支内的rng消耗
 			rng.Next(2);
 		}
 
@@ -349,7 +349,7 @@ public sealed class PlantingTreesPass : ChunkGenPass
 		for (int k = j - height; k < j; k++)
 		{
 			PlaceTreeTile(ctx, i, k, 0, 0);
-			// 原版每节先 frameNumber(Next(3))；快照不存该字段，但 Next 调用必须消耗以保持后续序列对齐
+			// 原版每节先frameNumber(Next(3))；快照不存该字段，但Next调用必须消耗以保持后续序列对齐
 			rng.Next(3);
 			int trunkVariant = rng.Next(3);
 			int piece = rng.Next(10);
@@ -497,7 +497,7 @@ public sealed class PlantingTreesPass : ChunkGenPass
 
 	private static void TryPlantPalmAtColumn(ChunkGenContext ctx, long globalX)
 	{
-		// 原版密度 num/num2 由 AddTrees 对左右海滩各取一次（0.1~0.45）；无限世界按 1024 列段派生，避免逐 chunk 跳变
+		// 原版密度num/num2由AddTrees对左右海滩各取一次（0.1~0.45）；无限世界按1024列段派生，避免逐chunk跳变
 		long segment = globalX / PalmDensitySegmentWidth;
 		double density = 0.1 + (ctx.Hash(segment, PalmDensitySalt) % 100000) / 100000.0 * 0.35;
 		if (ctx.Hash(globalX, PalmRollSalt) % 100000 >= (int)(density * 100000))

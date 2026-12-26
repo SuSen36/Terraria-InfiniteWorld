@@ -70,7 +70,7 @@ internal static class PileFraming
                 }
             if (inputLayer._version == ChunkGenerator.RegionalSettleLiquidsAgainVersion && part.TileType == 186 && part.FrameX is >= 864 and <= 1170)
             {
-                // Check3x2 在建图期仍计算钱币堆掉落的数量。
+                // Check3x2在建图期仍计算钱币堆掉落的数量。
                 if (part.FrameX <= 954)
                 {
                     for (int amount = 20; amount <= 40; amount += 10) random.Next(amount, 100);
@@ -247,7 +247,7 @@ internal static class PileFraming
 }
 
 
-// 正式候选只寻址固定邻域；放置仍读取该版本的真实前态，不回写其它 owner。
+// 正式候选只寻址固定邻域；放置仍读取该版本的真实前态，不回写其它owner。
 internal sealed class UndergroundDecoration
 {
     internal const int SearchDepth = 120;
@@ -288,7 +288,7 @@ internal sealed class UndergroundDecoration
                         List<Site> sites = GetSites(owner);
                         found = sites.Count != 0 && (work.Version != ChunkGenerator.RegionalPilesVersion ||
                             layer.HasSurfaceSupport(owner, (0, region.Settings.Width)));
-                        // 地表大石堆到达下探上限仍会尝试 PlaceTile。即使没有支撑，也会先重置锚点帧和半砖。
+                        // 地表大石堆到达下探上限仍会尝试PlaceTile。即使没有支撑，也会先重置锚点帧和半砖。
                         if (!found && owner.Y == 0 && work.Version == ChunkGenerator.RegionalPilesVersion)
                         {
                             foreach (Site site in sites)
@@ -358,30 +358,43 @@ internal sealed class UndergroundDecoration
         long right = (long)Int128.Clamp(origin + bounds.Right - 1, long.MinValue, long.MaxValue);
         long first = ChunkGeometry.FloorDiv(left, CandidateSize);
         long last = ChunkGeometry.FloorDiv(right, CandidateSize);
+        int firstRow = Math.Max(bounds.Top, distribution.Top) / CandidateSize;
+        int end = distribution.Bottom > 0 ? Math.Min(bounds.Bottom, distribution.Bottom) : bounds.Bottom;
+        int salt = unchecked(CandidateSalt + layer._version * 397 + distribution.Band * 7919);
         for (long col = first; col <= last; col++)
-        for (int row = bounds.Top / CandidateSize; row * CandidateSize < bounds.Bottom; row++)
+        for (int row = firstRow; row * CandidateSize < end; row++)
         {
             Int128 source = (Int128)col * CandidateSize;
             if (source < long.MinValue || source > long.MaxValue) continue;
-            ChunkRandomState state = new(layer._settings.Seed, ChunkGeometry.FloorDiv((long)source, CandidateSize));
-            int salt = unchecked(CandidateSalt + layer._version * 397 + distribution.Band * 7919);
+            ChunkRandomState state = new(layer._settings.Seed, col);
             int x = checked((int)(source - origin + state.HashRange(row, salt + 1, 0, CandidateSize)));
             if (x < bounds.Left || x >= bounds.Right) continue;
             Int128 global = origin + x;
             if (global < long.MinValue || global > long.MaxValue) continue;
-            (double surface, double rock) = layer.Region.Profile.SampleContinuousLayers((long)global);
-            int top = distribution.Top switch { -1 => (int)surface, -2 => (int)rock, -3 => (int)(surface * 2 + rock) / 3, _ => distribution.Top };
-            int bottom = distribution.Bottom switch { -1 => (int)surface, -4 => (int)surface + 1, _ => distribution.Bottom };
+            int top = distribution.Top switch
+            {
+                -1 => (int)layer.Region.Surface[x],
+                -2 => (int)layer.Region.Rock[x],
+                -3 => (int)(layer.Region.Surface[x] * 2 + layer.Region.Rock[x]) / 3,
+                _ => distribution.Top
+            };
+            int bottom = distribution.Bottom switch
+            {
+                -1 => (int)layer.Region.Surface[x],
+                _ => distribution.Bottom
+            };
             top = Math.Max(5, top);
             bottom = Math.Min(layer._settings.Height - 5, bottom);
-            if (bottom <= top) continue;
+            // 只跳过与高度带无交集的候选格。权重分母仍是整带高度，不能按目标裁片重算。
+            int rowTop = row * CandidateSize;
+            if (bottom <= top || rowTop >= bottom || rowTop + CandidateSize <= top) continue;
             double weight = distribution.PerColumn * CandidateSize * CandidateSize / (bottom - top);
             int trials = Math.Max(1, (int)Math.Ceiling(weight));
             for (int trial = 0; trial < trials; trial++)
             {
                 int trialSalt = unchecked(salt + trial * 104729);
                 if (state.HashFloat(row, trialSalt) >= weight / trials) continue;
-                int y = row * CandidateSize + state.HashRange(row, trialSalt + 2, 0, CandidateSize);
+                int y = rowTop + state.HashRange(row, trialSalt + 2, 0, CandidateSize);
                 if (y < top || y >= bottom || y < bounds.Top || y >= bounds.Bottom) continue;
                 yield return new Site(x, y, distribution.Band, state.HashRange(row, trialSalt + 3, 0, int.MaxValue));
             }

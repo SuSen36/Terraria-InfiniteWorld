@@ -4,7 +4,7 @@ using Terraria.ModLoader;
 namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
-/// 监听图格放置、破坏和斜面变更，并将该图格周围的本地 3x3 区域映射到脏 chunk。
+/// 监听图格放置、破坏和斜面变更，并将该图格周围的本地3x3区域映射到脏chunk。
 /// </summary>
 public sealed class DirtyChunkTileSystem : GlobalTile
 {
@@ -34,7 +34,7 @@ public sealed class DirtyChunkTileSystem : GlobalTile
 }
 
 /// <summary>
-/// 监听墙壁放置和破坏，并将该图格周围的本地 3x3 区域映射到脏 chunk。
+/// 监听墙壁放置和破坏，并将该图格周围的本地3x3区域映射到脏chunk。
 /// </summary>
 public sealed class DirtyChunkWallSystem : GlobalWall
 {

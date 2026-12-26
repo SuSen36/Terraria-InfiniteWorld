@@ -50,6 +50,8 @@ public sealed class LakesPass : ChunkGenPass
             int spacing = (int)Math.Round(settings.Width / Math.Max(1.0, (9 * scale - 1) * 0.5));
             SurfaceFillSources? tunnels = layer.Region.Tunnels as SurfaceFillSources;
             SurfaceFillSources? mountains = layer.Region.Mountains as SurfaceFillSources;
+            // 同一来源带跨目标复查相同列段。只共享首次落笔前的统计，不借用别的目标的可写页。
+            BasinColumns columns = new();
             Dictionary<ChunkCoord, List<(int X, long Band, int Seed)>> sites = new();
             layer.HasCandidates = owner =>
             {
@@ -66,6 +68,7 @@ public sealed class LakesPass : ChunkGenPass
             };
             layer.BindSource(null, (_, owner) =>
             {
+                BasinColumns? pristine = columns;
                 foreach ((int anchor, long band, int seed) in sites[owner])
                 {
                     ChunkRandomState key = new(settings.Seed, band);
@@ -73,9 +76,10 @@ public sealed class LakesPass : ChunkGenPass
                     {
                         int x = anchor + (attempt == 0 ? 0 : key.HashRange(attempt, layer._version, -RetryRadius, RetryRadius + 1));
                         if (x < CandidateSearchRadius || x >= settings.Width - CandidateSearchRadius) continue;
-                        if (FindLakeOrigin(layer, (x, tunnels, mountains)) is not int waterY) continue;
+                        if (FindLakeOrigin(layer, (x, tunnels, mountains, pristine)) is not int waterY) continue;
                         layer.FrameSeed = seed;
                         SonOfLakinater(layer, (x, waterY), new Random(seed));
+                        pristine = null;
                         break;
                     }
                 }
@@ -83,9 +87,16 @@ public sealed class LakesPass : ChunkGenPass
         });
     }
 
-    private static int? FindLakeOrigin(PassLayer input, (int X, SurfaceFillSources? Tunnels, SurfaceFillSources? Mountains) site)
+    private sealed class BasinColumns
     {
-        (int x, SurfaceFillSources? tunnelSources, SurfaceFillSources? mountainSources) = site;
+        internal readonly Dictionary<(int X, int Y, int Count), int> Solid = new();
+        internal readonly Dictionary<(int X, int Y, int Count), bool> Evil = new();
+    }
+
+    private static int? FindLakeOrigin(PassLayer input,
+        (int X, SurfaceFillSources? Tunnels, SurfaceFillSources? Mountains, BasinColumns? Columns) site)
+    {
+        (int x, SurfaceFillSources? tunnelSources, SurfaceFillSources? mountainSources, BasinColumns? columns) = site;
         int surface = input.Region.WorldLayers.Surface;
         int searchTop = input.Region.SurfaceLow - SurfaceOffset;
         if (tunnelSources != null && tunnelSources.HasCenterNear(x, CaveSpacing)) return null;
@@ -107,8 +118,17 @@ public sealed class LakesPass : ChunkGenPass
         for (int row = ground - EvilStoneRadius; row <= ground + EvilStoneRadius;)
         {
             ReadOnlySpan<TileSnapshot> run = input.ReadStoneColumn(col, row, ground + EvilStoneRadius - row + 1);
-            foreach (ref readonly TileSnapshot tile in run)
-                if (tile.TileType is TileID.Crimstone or TileID.Ebonstone) return null;
+            if (columns == null || !columns.Evil.TryGetValue((col, row, run.Length), out bool evil))
+            {
+                evil = false;
+                foreach (ref readonly TileSnapshot tile in run)
+                {
+                    evil = tile.TileType is TileID.Crimstone or TileID.Ebonstone;
+                    if (evil) break;
+                }
+                columns?.Evil.Add((col, row, run.Length), evil);
+            }
+            if (evil) return null;
             row += run.Length;
         }
         int waterY = ground;
@@ -127,8 +147,14 @@ public sealed class LakesPass : ChunkGenPass
         for (int row = waterY; row < end;)
         {
             ReadOnlySpan<TileSnapshot> run = input.ReadStoneColumn(col, row, end - row);
-            foreach (ref readonly TileSnapshot tile in run)
-                if (SolidCell(tile)) solid++;
+            if (columns == null || !columns.Solid.TryGetValue((col, row, run.Length), out int count))
+            {
+                count = 0;
+                foreach (ref readonly TileSnapshot tile in run)
+                    if (SolidCell(tile)) count++;
+                columns?.Solid.Add((col, row, run.Length), count);
+            }
+            solid += count;
             remaining -= run.Length;
             if (solid + remaining < SolidThreshold) return null;
             row += run.Length;
@@ -178,8 +204,8 @@ public sealed class LakesPass : ChunkGenPass
             double fraction = steps / totalSteps;
             double innerRadius = radius * 0.4;
             bool firstStep = steps == totalSteps - 1.0;
-            // 首步开口依赖原始 right。之后 fraction 在 (-1/30, 1) 内，纵向系数至少 1.28，
-            // 横向系数至少 0.3；距中心两倍半径外既不能封边，也到不了内圈。
+            // 首步开口依赖原始right。之后fraction在 (-1/30, 1) 内，纵向系数至少1.28，
+            // 横向系数至少0.3；距中心两倍半径外既不能封边，也到不了内圈。
             double reachX = radius * (firstStep ? 4.0 : 2.0);
             int left = Math.Max(0, (int)(center.X - reachX));
             int right = Math.Min(settings.Width, firstStep ? (int)(center.X + reachX) : (int)(center.X + reachX) + 1);

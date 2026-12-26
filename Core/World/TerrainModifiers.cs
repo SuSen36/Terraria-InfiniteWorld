@@ -3,7 +3,6 @@ using System.Collections.Generic;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
-/// <summary>地形修正器组合算子的静态工厂。</summary>
 public static class TerrainModifiers
 {
 	public enum MappedType { Abs, Square, Cube, HalfNegative, Invert, Squeeze }
@@ -33,18 +32,17 @@ public static class TerrainModifiers
 	public static ITerrainModifier Map(ITerrainModifier input, MappedType type) => new MappedModifier(input, type);
 
 	/// <summary>
-	/// input 位于 [minInclusive, maxExclusive) 时取 whenInRange，否则取 whenOutOfRange。
+	/// input位于 [minInclusive, maxExclusive) 时取whenInRange，否则取whenOutOfRange。
 	/// </summary>
 	public static ITerrainModifier RangeChoice(
 		ITerrainModifier input, double minInclusive, double maxExclusive,
 		ITerrainModifier whenInRange, ITerrainModifier whenOutOfRange)
 		=> new RangeChoiceModifier(input, minInclusive, maxExclusive, whenInRange, whenOutOfRange);
 
-	/// <summary>线性插值。t 应位于 [0, 1]。</summary>
+	/// <summary>线性插值。t应位于 [0, 1]。</summary>
 	public static ITerrainModifier Lerp(ITerrainModifier a, ITerrainModifier t, ITerrainModifier b)
 		=> Add(Mul(a, Add(Constant(1.0), Mul(t, Constant(-1.0)))), Mul(b, t));
 
-	/// <summary>在 [fromY, toY] 内从 fromValue 线性过渡到 toValue。</summary>
 	public static ITerrainModifier YGradient(int fromY, int toY, double fromValue, double toValue)
 		=> new YGradientModifier(fromY, toY, fromValue, toValue);
 

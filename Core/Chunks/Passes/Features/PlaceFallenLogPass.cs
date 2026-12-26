@@ -9,22 +9,22 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// <summary>倒木使用真实的三格支撑和两行物件帧，供后续花丛读取落点。</summary>
 public sealed class PlaceFallenLogPass : ChunkGenPass
 {
-    /// <summary>原版数量：maxTilesX / 2100，大世界 4 棵。</summary>
+    /// <summary>原版数量：maxTilesX / 2100，大世界4棵。</summary>
     private const int LogCount = GenDensity.VanillaLargeMaxTilesX / 2100;
 
     /// <summary>488 = 倒木图格（原版 <c>PlaceTile</c>）。</summary>
     private const ushort FallenLogTile = 488;
 
-    /// <summary>2 = 土（原版要求三格都是 2 号土）。</summary>
+    /// <summary>2 = 土（原版要求三格都是2号土）。</summary>
     private const ushort DirtTile = 2;
 
-    /// <summary>原版：y 从 10 行开始找地表。</summary>
+    /// <summary>原版：y从10行开始找地表。</summary>
     private const int SkyScanStart = 10;
 
-    /// <summary>原版：地面比 worldSurface-10 更深就放弃。</summary>
+    /// <summary>原版：地面比worldSurface-10更深就放弃。</summary>
     private const int SurfaceDepthSlack = 10;
 
-    /// <summary>原版：倒木上方 ±10 格必须是空的（这里用两个方向同一半径）。</summary>
+    /// <summary>原版：倒木上方 ±10格必须是空的（这里用两个方向同一半径）。</summary>
     private const int ClearanceRadius = 10;
 
     private const int CandidateStep = 73;
@@ -136,14 +136,14 @@ public sealed class PlaceFallenLogPass : ChunkGenPass
 
     /// <summary>
     /// 对应原版的判定序列：找露天列 → 找地表 → 排除不合适的落点 → 放倒木。
-    /// 原版靠 50000 次重试换成功率；区块版每带只有一次机会，找不到就这一带没有倒木。
+    /// 原版靠50000次重试换成功率；区块版每带只有一次机会，找不到就这一带没有倒木。
     /// </summary>
     private static void TryPlaceLog(ChunkGenContext ctx, long globalX, long band, int minY, int maxY)
     {
         int localX = ctx.LocalX(globalX);
         int startY = ctx.HashRange(band, SaltJitter, minY, maxY);
 
-        // 抽中的行不在本 chunk 时既不读也不写：相邻 chunk 会各自重放同一条带，结论一致。
+        // 抽中的行不在本chunk时既不读也不写：相邻chunk会各自重放同一条带，结论一致。
         if (!ctx.IsInChunkY(startY))
         {
             return;
@@ -179,7 +179,7 @@ public sealed class PlaceFallenLogPass : ChunkGenPass
         int groundLocalY = ctx.LocalY(groundY);
         TileSnapshot ground = ctx.Chunk[localX, groundLocalY];
 
-        // 原版：地面太深（worldSurface-10 以下）不长倒木。
+        // 原版：地面太深（worldSurface-10以下）不长倒木。
         if (groundY > (int)ctx.WorldSurfaceBase - SurfaceDepthSlack)
         {
             return;
@@ -202,7 +202,7 @@ public sealed class PlaceFallenLogPass : ChunkGenPass
             return;
         }
 
-        // 原版：倒木上方 ±10 格不能有实心块或背景墙，否则会插进山体/洞穴。
+        // 原版：倒木上方 ±10格不能有实心块或背景墙，否则会插进山体/洞穴。
         if (!HasClearance(ctx, localX, groundLocalY))
         {
             return;
@@ -242,7 +242,7 @@ public sealed class PlaceFallenLogPass : ChunkGenPass
         return tile.HasTile && tile.TileType == DirtTile;
     }
 
-    /// <summary>原版：±10 盒子里不许有实心块，也不许有墙（墙说明这里是洞内而不是地表）。</summary>
+    /// <summary>原版：±10盒子里不许有实心块，也不许有墙（墙说明这里是洞内而不是地表）。</summary>
     private static bool HasClearance(ChunkGenContext ctx, int localX, int groundLocalY)
     {
         int minX = Math.Max(0, localX - ClearanceRadius);

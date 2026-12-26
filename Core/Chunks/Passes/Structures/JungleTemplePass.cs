@@ -38,7 +38,7 @@ public sealed class JungleTemplePass : StructurePass
 	// 以原版大世界一座神庙的宽度作为全局候选密度基准。
 	private const int AnchorSpacingTiles = 8400;
 
-	// 结构宽 112 < chunk 宽 200，最多跨进相邻一个 chunk；±3 足够覆盖注册表查询。
+	// 结构宽112 < chunk宽200，最多跨进相邻一个chunk；±3足够覆盖注册表查询。
 	private const int SearchRadiusChunks = 3;
 
 	private const int TempleWidth = 112;
@@ -64,7 +64,7 @@ public sealed class JungleTemplePass : StructurePass
 
 	private sealed record SourceInput(double Surface, long Left, int Seed);
 
-	// 这里的局部坐标仅用于母本工具函数，不是投影视图。只借用相交全局 owner 的前态。
+	// 这里的局部坐标仅用于母本工具函数，不是投影视图。只借用相交全局owner的前态。
 	private sealed class SourceField(PassLayer layer, SourceInput input) : PassLayer(layer, layer._version, -1, layer.Contract, new Random(input.Seed))
 	{
 		internal double Surface => input.Surface;
@@ -741,8 +741,8 @@ public sealed class JungleTemplePass : StructurePass
 	}
 
 	/// <summary>
-	/// 由锚点 chunk 索引推导这座神庙的起源。只读世界级服务（群系带 / 列剖面 / 哈希），
-	/// 不读当前 chunk 的图格，因此在任何 chunk 里调用都得到同一组数值。
+	/// 由锚点chunk索引推导这座神庙的起源。只读世界级服务（群系带 / 列剖面 / 哈希），
+	/// 不读当前chunk的图格，因此在任何chunk里调用都得到同一组数值。
 	/// </summary>
 	private static bool TryResolveAnchor(ChunkGenContext ctx, long anchorChunkIndex,
 		out long originX, out int originY, out int layoutSeed)
@@ -758,8 +758,8 @@ public sealed class JungleTemplePass : StructurePass
 
 		long anchorChunkStartX = anchorChunkIndex * w;
 
-		// 锚点列在锚点 chunk 内随机，但留半边宽度的边距，让"归属 chunk"和"结构主体所在 chunk"
-		// 尽量重合；这样登记起源的 chunk 必然是真正承载结构的那个。
+		// 锚点列在锚点chunk内随机，但留半边宽度的边距，让"归属chunk"和"结构主体所在chunk"
+		// 尽量重合；这样登记起源的chunk必然是真正承载结构的那个。
 		originX = anchorChunkStartX + ctx.HashRange(anchorChunkStartX, SaltAnchorX, margin, w - margin);
 
 		// 原版要求候选列是丛林草。无限世界没有已生成的图格可比，改用群系带判断：
@@ -767,8 +767,8 @@ public sealed class JungleTemplePass : StructurePass
 		if (ctx.BiomeStream.GetBiome(originX) != BiomeType.Jungle)
 			return false;
 
-		// 沿用原版埋深层次（岩层 → maxTilesY 上方），但用列剖面服务取岩层高度，
-		// 这样脱离当前 chunk 也能算出同一个 Y。
+		// 沿用原版埋深层次（岩层 → maxTilesY上方），但用列剖面服务取岩层高度，
+		// 这样脱离当前chunk也能算出同一个Y。
 		int minY = ctx.TerrainProfile.GetRockLayerYInt(originX) + 40;
 		int maxY = ctx.MaxTilesY - 260;
 		if (maxY - minY <= TempleHeight)
@@ -780,8 +780,8 @@ public sealed class JungleTemplePass : StructurePass
 	}
 
 	/// <summary>
-	/// 结构本体：纯方块放置，只依赖 origin（起源坐标 + layoutSeed），
-	/// 因此锚点 chunk 与邻 chunk 重放会得到逐格一致的神庙。
+	/// 结构本体：纯方块放置，只依赖origin（起源坐标 + layoutSeed），
+	/// 因此锚点chunk与邻chunk重放会得到逐格一致的神庙。
 	/// </summary>
 	private static void BuildTemple(ChunkGenContext ctx, StructureOrigin origin, long chunkMinX, long chunkMaxX)
 	{
@@ -826,8 +826,8 @@ public sealed class JungleTemplePass : StructurePass
 		// 祭坛摆在最底层房间正中：原版也是最后才生成祭坛房，位置语义保持一致。
 		PutAltar(ctx, cx, innerMaxY, chunkMinX, chunkMaxX);
 
-		// legacy 路径未建地表竖井：门洞只凿穿顶层房间侧壁厚度，留 2 宽 4 高入口，不向外延伸通道。
-		// 区域版本的 MakeTemple 已实现完整入口通道，不经此段。
+		// legacy路径未建地表竖井：门洞只凿穿顶层房间侧壁厚度，留2宽4高入口，不向外延伸通道。
+		// 区域版本的MakeTemple已实现完整入口通道，不经此段。
 		int doorSide = ctx.HashRange(seed, SaltDoor, 0, 2) == 0 ? -1 : 1;
 		long doorEdge = doorSide < 0 ? cx - HalfWidth : cx + HalfWidth;
 		for (int dy = 10; dy < 14; dy++)
@@ -838,8 +838,8 @@ public sealed class JungleTemplePass : StructurePass
 	}
 
 	/// <summary>
-	/// 全局坐标 → 目标 chunk 局部坐标。越界即丢弃：越界那一格属于别的 chunk，
-	/// 由那个 chunk 自己的重放写，这里只负责本 chunk 的切片。
+	/// 全局坐标 → 目标chunk局部坐标。越界即丢弃：越界那一格属于别的chunk，
+	/// 由那个chunk自己的重放写，这里只负责本chunk的切片。
 	/// </summary>
 	private static bool TryLocal(ChunkGenContext ctx, long globalX, int globalY,
 		long chunkMinX, long chunkMaxX, out int localX, out int localY)
@@ -864,7 +864,7 @@ public sealed class JungleTemplePass : StructurePass
 		tile.HasTile = true;
 		tile.TileType = LihzahrdBrickTile;
 		tile.WallType = LihzahrdBrickWall;
-		// 砖块自带墙：神庙嵌在地下时内侧不会露出泥土墙，省掉后面的补墙 Pass。
+		// 砖块自带墙：神庙嵌在地下时内侧不会露出泥土墙，省掉后面的补墙Pass。
 		tile.FrameX = 0;
 		tile.FrameY = 0;
 		tile.LiquidAmount = 0;
@@ -904,8 +904,8 @@ public sealed class JungleTemplePass : StructurePass
 	}
 
 	/// <summary>
-	/// 锚点间距换算成 chunk 数。用整数除法而不是常量 42，是为了 geometry 宽度被改过之后
-	/// 间距仍然是"约 8400 格"而不是跟着缩水成 42 个 chunk。
+	/// 锚点间距换算成chunk数。用整数除法而不是常量42，是为了geometry宽度被改过之后
+	/// 间距仍然是"约8400格"而不是跟着缩水成42个chunk。
 	/// </summary>
 	private static long SpacingChunks(int chunkWidth)
 	{
@@ -914,7 +914,7 @@ public sealed class JungleTemplePass : StructurePass
 	}
 
 	/// <summary
-	/// 向下取整除法。世界坐标 X 可为负，C# 的 / 向零截断，不修正会把 -1 号 chunk 归到 0 号锚点上。
+	/// 向下取整除法。世界坐标X可为负，C# 的 / 向零截断，不修正会把 -1号chunk归到0号锚点上。
 	/// </summary>
 	private static long FloorDiv(long value, long divisor)
 	{
@@ -1683,7 +1683,7 @@ public sealed class JungleTemplePass : StructurePass
             int num89 = altarRoom.X + num87 + 15 - layer._random.Next(30);
             int num90 = altarRoom.Y + num88 + 15 - layer._random.Next(30);
             ref TileSnapshot candidate = ref layer.Cell(num89, num90);
-            // PlaceTile 在 Place3x2 检查支撑前就清除候选格半砖与帧，失败的尝试也留下该写入。
+            // PlaceTile在Place3x2检查支撑前就清除候选格半砖与帧，失败的尝试也留下该写入。
             if ((!candidate.HasTile || !IsJungleFrameImportant(candidate.TileType)) &&
                 (candidate.HalfBlock || candidate.FrameX != 0 || candidate.FrameY != 0))
             {
@@ -2096,12 +2096,12 @@ public sealed class JungleTemplePass : StructurePass
         }
     }
 
-    /// <summary>原版祭坛是 3 宽 2 高。</summary>
+    /// <summary>原版祭坛是3宽2高。</summary>
     private const int AltarWidth = 3;
     private const int AltarHeight = 2;
 
     /// <summary>
-    /// 找本 chunk 内的祭坛占位。按列优先、行次之的顺序取第一个，保证同一 chunk 无论跑几次都选同一格。
+    /// 找本chunk内的祭坛占位。按列优先、行次之的顺序取第一个，保证同一chunk无论跑几次都选同一格。
     /// </summary>
     private static bool TryFindAltarAnchor(ChunkGenContext ctx, int width, int height, out int localX, out int localY)
     {
@@ -2127,14 +2127,14 @@ public sealed class JungleTemplePass : StructurePass
     }
 
     /// <summary>
-    /// 原版 templePart2 末尾的 lAltarX/Y 写块：3×2 的 237 加脚下 3 格 226。
+    /// 原版templePart2末尾的lAltarX/Y写块：3×2的237加脚下3格226。
     /// 越界格跳过；右侧格已有祭坛帧时视为已扩写。
     /// </summary>
     private static void ExpandAltar(ChunkGenContext ctx, int anchorX, int anchorY)
     {
         TileSnapshot anchor = ctx.Chunk[anchorX, anchorY];
 
-        // 幂等判据看第二列：锚点自己扩写后 frame 仍是 (0,0)，只有右侧那一格会带 frameX=18。
+        // 幂等判据看第二列：锚点自己扩写后frame仍是 (0,0)，只有右侧那一格会带frameX=18。
         if (anchorX + 1 < ctx.Geometry.Width)
         {
             TileSnapshot second = ctx.Chunk[anchorX + 1, anchorY];
@@ -2172,7 +2172,7 @@ public sealed class JungleTemplePass : StructurePass
                 ctx.Chunk.SetTileWithoutDirty(localX, localY, tile);
             }
 
-            // 原版在祭坛正下方一行写 226 当基座（三格都写，且清斜坡/半砖）。
+            // 原版在祭坛正下方一行写226当基座（三格都写，且清斜坡/半砖）。
             int pedestalY = anchorY + AltarHeight;
             if (pedestalY >= 0 && pedestalY < ctx.Geometry.Height)
             {
@@ -2194,15 +2194,15 @@ public sealed class JungleTemplePass : StructurePass
     private const ushort ChairTile = TileID.Chairs;
     private const ushort PaintingTile = TileID.Painting3X3;
 
-    /// <summary>原版三个系数：雕像 1.25、家具 1.35、画 1..3；除以约 2 个 chunk 的神庙宽度。</summary>
+    /// <summary>原版三个系数：雕像1.25、家具1.35、画1..3；除以约2个chunk的神庙宽度。</summary>
     private const int StatuesPerChunk = 2;
     private const int FurniturePerChunk = 2;
     private const int PaintingsPerChunk = 1;
 
-    /// <summary>每件摆件的尝试次数：替代原版的 10000 次重试，取一个够小、可确定的值。</summary>
+    /// <summary>每件摆件的尝试次数：替代原版的10000次重试，取一个够小、可确定的值。</summary>
     private const int AttemptsPerItem = 24;
 
-    /// <summary>从候选格向下找地面的上限：神庙房间高度 20..35，留两倍余量。</summary>
+    /// <summary>从候选格向下找地面的上限：神庙房间高度20..35，留两倍余量。</summary>
     private const int FloorSearchDepth = 90;
 
     private const int SaltStatue = 15401;
@@ -2210,7 +2210,7 @@ public sealed class JungleTemplePass : StructurePass
     private const int SaltPainting = 15403;
     private const int SaltStyle = 15404;
 
-    /// <summary>原版 num8 组：105 Statues，样式 43..45，落在房间地面上一格。</summary>
+    /// <summary>原版num8组：105 Statues，样式43..45，落在房间地面上一格。</summary>
     private static void PlaceStatues(ChunkGenContext ctx, int width, int height)
     {
         for (int i = 0; i < StatuesPerChunk; i++)
@@ -2225,7 +2225,7 @@ public sealed class JungleTemplePass : StructurePass
         }
     }
 
-    /// <summary>原版 num13 组：家具三选一（工作台 10 / 桌子 9 / 椅子 12）。</summary>
+    /// <summary>原版num13组：家具三选一（工作台10 / 桌子9 / 椅子12）。</summary>
     private static void PlaceFurniture(ChunkGenContext ctx, int width, int height)
     {
         for (int i = 0; i < FurniturePerChunk; i++)
@@ -2251,7 +2251,7 @@ public sealed class JungleTemplePass : StructurePass
         }
     }
 
-    /// <summary>原版 num18 组：240 Painting3X3，样式 88，附近 4 格内不能已有 226 或别的画。</summary>
+    /// <summary>原版num18组：240 Painting3X3，样式88，附近4格内不能已有226或别的画。</summary>
     private static void PlacePainting(ChunkGenContext ctx, int width, int height)
     {
         for (int i = 0; i < PaintingsPerChunk; i++)
@@ -2271,8 +2271,8 @@ public sealed class JungleTemplePass : StructurePass
     }
 
     /// <summary>
-    /// 找一个"神庙内部的地面落点"：候选格必须是墙 87 且无图格，向下找到第一块实心后退一格。
-    /// 读不到地面（越过 chunk 底）就放弃这次尝试——看不到地面就没法保证摆件贴地。
+    /// 找一个"神庙内部的地面落点"：候选格必须是墙87且无图格，向下找到第一块实心后退一格。
+    /// 读不到地面（越过chunk底）就放弃这次尝试——看不到地面就没法保证摆件贴地。
     /// </summary>
     private static bool TryFindTempleFloor(
         ChunkGenContext ctx,
@@ -2321,7 +2321,7 @@ public sealed class JungleTemplePass : StructurePass
         return false;
     }
 
-    /// <summary>原版画作的重叠检查：7 格内已有画、或 4 格内已有丛林蜥蜴砖，就换点。</summary>
+    /// <summary>原版画作的重叠检查：7格内已有画、或4格内已有丛林蜥蜴砖，就换点。</summary>
     private static bool HasNearbyPaintingOrBrick(ChunkGenContext ctx, int localX, int localY)
     {
         for (int dx = -4; dx <= 4; dx++)
@@ -2356,7 +2356,7 @@ public sealed class JungleTemplePass : StructurePass
         return false;
     }
 
-    /// <summary>写一个摆件格：只落单格 + style 进 frameY，多格拼接到运行时重算。</summary>
+    /// <summary>写一个摆件格：只落单格 + style进frameY，多格拼接到运行时重算。</summary>
     private static void PlaceObject(ChunkGenContext ctx, int localX, int localY, ushort tileType, int style)
     {
         if (localX < 0 || localX >= ctx.Geometry.Width || localY < 0 || localY >= ctx.Geometry.Height)

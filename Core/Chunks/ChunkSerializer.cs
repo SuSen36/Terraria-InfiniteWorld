@@ -1,15 +1,18 @@
 using System;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Text;
+using System.Threading;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
-using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.Systems;
 using TerrariaInfiniteWorld.Core.World;
@@ -22,7 +25,12 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 public static class ChunkSerializer
 {
     private const int LegacyLiquidFormat = 3;
-    private const int ChunkFormatVersion = 4;
+    private const int WideLiquidFormat = 4;
+    private const int ChunkFormatVersion = 5;
+    // 四级标头、带帧和颜色的图格、宽墙与颜色、液量与宽ID、两字节重复数。
+    private const int MaxTileRecordBytes = 4 + 7 + 3 + 3 + 2;
+    private const int MetadataRunSize = sizeof(short) + sizeof(byte);
+    private const int MaxMetadataRun = byte.MaxValue + 1;
     private const byte LiquidMask = 0x18;
     private const byte WaterPayload = 0x08;
     private const byte ByteLiquidPayload = 0x10;
@@ -32,7 +40,31 @@ public static class ChunkSerializer
     private const string VanillaFramesKey = "tileFrameImportant";
     private const string ChunkChecksumKey = "checksum";
 
-    public static TagCompound SaveTag(ChunkData chunk)
+    private static readonly string[] MetadataPlanes = ["wallFrames", "tileFrameState", "inactiveTypes", "tileFrameXorX", "tileFrameXorY"];
+    private const int TilePlaneOverhead = 1024;
+
+    // 每次世界快照独享。合批规则与实际写入使用同一快照；可缓存的平面只涉及原版类型。
+    internal sealed class ExportBatch
+    {
+        internal readonly bool[] Batching = (bool[])TileID.Sets.AllowsSaveCompressionBatching.Clone();
+        internal readonly byte[] BatchingKey = new byte[(TileID.Count + 7) / 8];
+        internal readonly List<PlaneCandidate> Candidates = new();
+        internal long TileTicks;
+        internal long ChecksumTicks;
+        internal int Hits;
+
+        internal ExportBatch()
+        {
+            BitArray rules = new(Batching) { Length = TileID.Count };
+            rules.CopyTo(BatchingKey, 0);
+        }
+    }
+
+    internal readonly record struct PlaneCandidate(ChunkData Chunk, TagCompound Encoded, TagCompound? Previous, int Bytes);
+
+    public static TagCompound SaveTag(ChunkData chunk) => SaveTag(chunk, null);
+
+    internal static TagCompound SaveTag(ChunkData chunk, ExportBatch? batch)
     {
         List<TagCompound> chests = new(chunk.Chests.Count);
         foreach (StoredChest chest in chunk.Chests)
@@ -142,11 +174,16 @@ public static class ChunkSerializer
         byte[] tileEntityData = WriteTileData(chunk, chunk.TileEntities);
         byte[] modContainerData = WriteTileData(chunk, chunk.ModContainers);
 
-        // 与 WorldFile 的 importance 表一致。RLE 和帧补充平面共用写入时的快照。
+        // 与WorldFile的importance表一致。RLE和帧补充平面共用写入时的快照。
         BitArray vanillaFrames = new(TileID.Count);
         for (int type = 0; type < TileID.Count; type++) vanillaFrames[type] = Main.tileFrameImportant[type];
         byte[] packedFrames = new byte[(TileID.Count + 7) / 8];
         vanillaFrames.CopyTo(packedFrames, 0);
+        TagCompound? previous = Volatile.Read(ref chunk.StoredTilePlanes);
+        TagCompound? cached = previous;
+        if (cached != null && (batch == null || chunk.ModTiles.Count != 0 ||
+            !packedFrames.AsSpan().SequenceEqual(cached.GetByteArray(VanillaFramesKey)) ||
+            !batch.BatchingKey.AsSpan().SequenceEqual(cached.GetByteArray("batching")))) cached = null;
         TagCompound chunkTag = new()
         {
             ["coordX"] = chunk.Coord.X,
@@ -158,11 +195,15 @@ public static class ChunkSerializer
             ["generatorVersion"] = chunk.GeneratorVersion,
             ["heightTopNonAir"] = WriteIntArray(chunk.HeightTopNonAir),
             ["heightTopSolid"] = WriteIntArray(chunk.HeightTopSolid),
-            ["biomeMap"] = WriteBiomeMap(chunk.BiomeMap),
+            ["biomeMap"] = chunk.ExportBiomes(),
             ["chunkFormatVersion"] = ChunkFormatVersion,
-            [VanillaFramesKey] = packedFrames,
-            ["tiles"] = WriteTilesToBytes(chunk, vanillaFrames)
+            [VanillaFramesKey] = packedFrames
         };
+        long started = Stopwatch.GetTimestamp();
+        chunkTag["tiles"] = cached == null
+            ? WriteTilesToBytes(chunk, (vanillaFrames, batch?.Batching ?? TileID.Sets.AllowsSaveCompressionBatching))
+            : (byte[])cached.GetByteArray("tiles").Clone();
+        if (batch != null) batch.TileTicks += Stopwatch.GetTimestamp() - started;
         if (chunk.StructureOrigins.Count != 0)
         {
             List<TagCompound> origins = new(chunk.StructureOrigins.Count);
@@ -236,12 +277,54 @@ public static class ChunkSerializer
             chunkTag["liquidBufferData"] = liquidBufferData;
         }
 
-        // 独立的可选平面保持 v3 主记录的 RLE 与字段语义。无墙的格子也可能有帧。
+        // 只复用存储私有的图格平面。嵌套模组标签与箱子等载荷可能和Load的副本共享，仍从当前数据导出。
+        started = Stopwatch.GetTimestamp();
+        if (cached == null)
+        {
+            WriteMetadata(chunk, (chunkTag, vanillaFrames));
+            if (batch != null && chunk.TilePlaneBudget > 0 && !chunkTag.ContainsKey("modTileData") && !chunkTag.ContainsKey(InactiveTileMapKey))
+            {
+                int bytes = TilePlaneOverhead + packedFrames.Length + batch.BatchingKey.Length + chunkTag.GetByteArray("tiles").Length;
+                foreach (string key in MetadataPlanes)
+                    if (chunkTag.TryGet(key, out byte[] plane)) bytes = checked(bytes + plane.Length);
+                batch.Candidates.Add(new(chunk, chunkTag, previous, bytes));
+            }
+        }
+        else
+        {
+            foreach (string key in MetadataPlanes)
+                if (cached.TryGet(key, out byte[] plane)) chunkTag[key] = (byte[])plane.Clone();
+            batch!.Hits++;
+        }
+        if (batch != null) batch.TileTicks += Stopwatch.GetTimestamp() - started;
+        started = Stopwatch.GetTimestamp();
+        chunkTag[ChunkChecksumKey] = ComputeTagChecksum(chunkTag);
+        if (batch != null) batch.ChecksumTicks += Stopwatch.GetTimestamp() - started;
+        return chunkTag;
+    }
+
+    internal static TagCompound CopyTilePlanes(TagCompound encoded, byte[] batchingKey)
+    {
+        TagCompound cache = new()
+        {
+            [VanillaFramesKey] = (byte[])encoded.GetByteArray(VanillaFramesKey).Clone(),
+            ["batching"] = batchingKey,
+            ["tiles"] = (byte[])encoded.GetByteArray("tiles").Clone()
+        };
+        foreach (string key in MetadataPlanes)
+            if (encoded.TryGet(key, out byte[] plane)) cache[key] = (byte[])plane.Clone();
+        return cache;
+    }
+
+    private static void WriteMetadata(ChunkData chunk, (TagCompound Tag, BitArray Frames) output)
+    {
+        (TagCompound chunkTag, BitArray vanillaFrames) = output;
+        // 独立的可选平面保持v3主记录的RLE与字段语义。无墙的格子也可能有帧。
         byte[]? wallFrames = null;
         // 主记录省略非重要帧与空格底层类型。附加平面只在该字段与解码缺省值不同时出现。
         byte[]? frameState = null;
-        int[]? frameX = null, frameY = null;
-        int[]? inactiveTypes = null;
+        short[]? frameX = null, frameY = null;
+        short[]? inactiveTypes = null;
         Dictionary<ushort, TagCompound>? inactiveMap = null;
         List<StoredTileData>? modTiles = null;
         int cursor = 0;
@@ -289,12 +372,12 @@ public static class ChunkSerializer
                 if (tile.TileFrameNumber > 3) throw new InvalidDataException("Invalid tile metadata.");
                 byte state = (byte)(tile.TileFrameNumber | (tile.CheckingLiquid ? 32 : 0));
                 if (state != 0) (frameState ??= new byte[count])[index] = state;
-                if (!tile.HasTile && tile.TileType != 0) (inactiveTypes ??= new int[count])[index] = unchecked((short)tile.TileType);
+                if (!tile.HasTile && tile.TileType != 0) (inactiveTypes ??= new short[count])[index] = unchecked((short)tile.TileType);
                 bool vanilla = tile.HasTile && tile.TileType < TileID.Count;
                 if (modFrame || vanilla && vanillaFrames[tile.TileType]) continue;
                 short baseline = vanilla ? (short)-1 : (short)0;
-                if (tile.FrameX != baseline) (frameX ??= new int[count])[index] = (short)(tile.FrameX ^ baseline);
-                if (tile.FrameY != baseline) (frameY ??= new int[count])[index] = (short)(tile.FrameY ^ baseline);
+                if (tile.FrameX != baseline) (frameX ??= new short[count])[index] = (short)(tile.FrameX ^ baseline);
+                if (tile.FrameY != baseline) (frameY ??= new short[count])[index] = (short)(tile.FrameY ^ baseline);
             }
         }
         if (modTiles != null)
@@ -303,17 +386,15 @@ public static class ChunkSerializer
         if (inactiveMap != null) chunkTag[InactiveTileMapKey] = new List<TagCompound>(inactiveMap.Values);
         if (wallFrames != null) chunkTag["wallFrames"] = wallFrames;
         if (frameState != null) chunkTag["tileFrameState"] = frameState;
-        if (inactiveTypes != null) chunkTag["inactiveTypes"] = inactiveTypes;
-        if (frameX != null) chunkTag["tileFrameXorX"] = frameX;
-        if (frameY != null) chunkTag["tileFrameXorY"] = frameY;
-        chunkTag[ChunkChecksumKey] = ComputeTagChecksum(chunkTag);
-        return chunkTag;
+        if (inactiveTypes != null) chunkTag["inactiveTypes"] = WriteMetadataPlane(inactiveTypes);
+        if (frameX != null) chunkTag["tileFrameXorX"] = WriteMetadataPlane(frameX);
+        if (frameY != null) chunkTag["tileFrameXorY"] = WriteMetadataPlane(frameY);
     }
 
     public static ChunkData LoadTag(TagCompound tag)
     {
         int version = tag.ContainsKey("chunkFormatVersion") ? tag.GetInt("chunkFormatVersion") : -1;
-        if (version is not (LegacyLiquidFormat or ChunkFormatVersion))
+        if (version is not (LegacyLiquidFormat or WideLiquidFormat or ChunkFormatVersion))
         {
             throw new InvalidDataException("Unsupported chunk format version.");
         }
@@ -352,7 +433,8 @@ public static class ChunkSerializer
         if (tag.ContainsKey("tileFrameState") || tag.ContainsKey("inactiveTypes") || tag.ContainsKey("tileFrameXorX") || tag.ContainsKey("tileFrameXorY"))
         {
             byte[]? state = tag.ContainsKey("tileFrameState") ? tag.GetByteArray("tileFrameState") : null;
-            int[]? types = tag.ContainsKey("inactiveTypes") ? tag.GetIntArray("inactiveTypes") : null;
+            int count = checked(chunk.Width * chunk.Height);
+            ReadOnlySpan<short> types = ReadMetadataPlane("inactiveTypes");
             Dictionary<ushort, ushort>? inactiveMap = null;
             if (tag.ContainsKey(InactiveTileMapKey))
             {
@@ -360,10 +442,9 @@ public static class ChunkSerializer
                 foreach (TagCompound entry in tag.GetList<TagCompound>(InactiveTileMapKey))
                     inactiveMap.Add(checked((ushort)entry.GetInt("type")), VanillaPersistenceAdapter.ResolveBlock(entry, isTile: true));
             }
-            int[]? dx = tag.ContainsKey("tileFrameXorX") ? tag.GetIntArray("tileFrameXorX") : null;
-            int[]? dy = tag.ContainsKey("tileFrameXorY") ? tag.GetIntArray("tileFrameXorY") : null;
-            int count = checked(chunk.Width * chunk.Height);
-            if ((state?.Length ?? count) != count || (types?.Length ?? count) != count || (dx?.Length ?? count) != count || (dy?.Length ?? count) != count)
+            ReadOnlySpan<short> dx = ReadMetadataPlane("tileFrameXorX");
+            ReadOnlySpan<short> dy = ReadMetadataPlane("tileFrameXorY");
+            if (state != null && state.Length != count)
                 throw new InvalidDataException("Invalid tile metadata plane size.");
             for (int index = 0; index < count; index++)
             {
@@ -375,19 +456,52 @@ public static class ChunkSerializer
                     throw new InvalidDataException("Invalid tile metadata.");
                 tile.TileFrameNumber = (byte)(value & 3);
                 tile.CheckingLiquid = (value & 32) != 0;
-                // v3 在干格状态中以 0 表示默认类型，其余值为原始 ID + 1。
+                // v3在干格状态中以0表示默认类型，其余值为原始ID + 1。
                 if (dryKind != 0) tile.LiquidType = (ushort)(dryKind - 1);
-                if (!tile.HasTile && types != null)
+                if (!tile.HasTile && !types.IsEmpty)
                 {
                     ushort saved = unchecked((ushort)types[index]);
                     tile.TileType = saved < TileID.Count ? saved : inactiveMap?[saved] ?? 0;
                 }
-                if (dx != null) tile.FrameX ^= checked((short)dx[index]);
-                if (dy != null) tile.FrameY ^= checked((short)dy[index]);
+                if (!dx.IsEmpty) tile.FrameX ^= dx[index];
+                if (!dy.IsEmpty) tile.FrameY ^= dy[index];
                 chunk.SetTileWithoutDirty(x, y, tile);
             }
+
+            ReadOnlySpan<short> ReadMetadataPlane(string key)
+            {
+                short[] values = [];
+                bool present = tag.ContainsKey(key);
+                if (present && version == ChunkFormatVersion)
+                {
+                    ReadOnlySpan<byte> data = tag.GetByteArray(key);
+                    if (data.Length % MetadataRunSize != 0 || data.Length / MetadataRunSize > count)
+                        throw new InvalidDataException($"Invalid {key} run payload.");
+                    values = new short[count];
+                    int position = 0;
+                    while (!data.IsEmpty)
+                    {
+                        int length = data[sizeof(short)] + 1;
+                        if (length > count - position) throw new InvalidDataException($"Overlong {key} run.");
+                        values.AsSpan(position, length).Fill(BinaryPrimitives.ReadInt16LittleEndian(data));
+                        position += length;
+                        data = data[MetadataRunSize..];
+                    }
+                    if (position != count) throw new InvalidDataException($"Incomplete {key} plane.");
+                }
+                else if (present)
+                {
+                    int[] legacy = tag.GetIntArray(key);
+                    if (legacy.Length != count) throw new InvalidDataException($"Invalid {key} plane size.");
+                    values = new short[count];
+                    bool unsignedType = key == "inactiveTypes";
+                    for (int i = 0; i < count; i++)
+                        values[i] = unsignedType ? unchecked((short)legacy[i]) : checked((short)legacy[i]);
+                }
+                return values;
+            }
         }
-        // 恢复身份必须早于存储压缩和任何图格消费者，不能等到投影 Main.tile 时才修正。
+        // 恢复身份必须早于存储压缩和任何图格消费者，不能等到投影Main.tile时才修正。
         foreach (StoredTileData stored in chunk.ModTiles)
         {
             int x = checked((int)(stored.GlobalX - chunk.Coord.X * chunk.Width));
@@ -399,7 +513,7 @@ public static class ChunkSerializer
         int[] solid = ReadIntArray(tag.GetByteArray("heightTopSolid"), width);
         Array.Copy(nonAir, chunk.HeightTopNonAir, width);
         Array.Copy(solid, chunk.HeightTopSolid, width);
-        ReadBiomeMap(tag.GetByteArray("biomeMap"), chunk.BiomeMap);
+        ChunkData.ReadBiomeMap(tag.GetByteArray("biomeMap"), chunk.BiomeMap);
 
         foreach (TagCompound originTag in GetTagList(tag, "structureOrigins"))
         {
@@ -549,7 +663,7 @@ public static class ChunkSerializer
         return chunk;
     }
 
-    // TagIO 的未压缩字节顺序就是存档校验契约。流式计算避免复制整块标签及所有帧平面。
+    // TagIO的未压缩字节顺序就是存档校验契约。流式计算避免复制整块标签及所有帧平面。
     private sealed class ChecksumStream : Stream
     {
         public uint Checksum { get; private set; } = 2166136261;
@@ -590,6 +704,32 @@ public static class ChunkSerializer
         return unchecked((int)stream.Checksum);
     }
 
+    // v5沿用列序及原始16位位型。每段为小端值和额外重复数，交给TagIO一次写出整个平面。
+    private static byte[] WriteMetadataPlane(ReadOnlySpan<short> values)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(checked(values.Length * MetadataRunSize));
+        int written = 0;
+        try
+        {
+            while (!values.IsEmpty)
+            {
+                short value = values[0];
+                int limit = Math.Min(values.Length, MaxMetadataRun);
+                int length = values[..limit].IndexOfAnyExcept(value);
+                if (length < 0) length = limit;
+                BinaryPrimitives.WriteInt16LittleEndian(buffer.AsSpan(written), value);
+                buffer[written + sizeof(short)] = (byte)(length - 1);
+                written += MetadataRunSize;
+                values = values[length..];
+            }
+            return buffer.AsSpan(0, written).ToArray();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
     private static byte[] WriteIntArray(int[] array)
     {
         byte[] buffer = new byte[array.Length * 4];
@@ -615,44 +755,26 @@ public static class ChunkSerializer
         return result;
     }
 
-    private static byte[] WriteBiomeMap(BiomeType[,] map)
+    private static byte[] WriteTilesToBytes(ChunkData chunk, (BitArray Frames, bool[] Batching) rules)
     {
-        int width = map.GetLength(0);
-        int height = map.GetLength(1);
-        byte[] buffer = new byte[width * height];
-        for (int x = 0; x < width; x++)
+        // 临时区仅参与本次编码。Tag与缓存各自持有独立数组，不能引用还池后的内存。
+        byte[] scratch = ArrayPool<byte>.Shared.Rent(checked(chunk.Width * chunk.Height * MaxTileRecordBytes));
+        try
         {
-            for (int y = 0; y < height; y++)
-            {
-                buffer[y * width + x] = (byte)map[x, y];
-            }
+            int written = WriteTileRuns(chunk, (scratch, rules.Frames, rules.Batching));
+            return scratch.AsSpan(0, written).ToArray();
         }
-        return buffer;
-    }
-
-    private static void ReadBiomeMap(byte[] data, BiomeType[,] map)
-    {
-        int width = map.GetLength(0);
-        int height = map.GetLength(1);
-        if (data.Length != width * height)
+        finally
         {
-            throw new InvalidDataException($"Biome map size mismatch: expected {width * height}, got {data.Length}");
-        }
-        for (int x = 0; x < width; x++)
-        {
-            for (int y = 0; y < height; y++)
-            {
-                map[x, y] = (BiomeType)data[y * width + x];
-            }
+            ArrayPool<byte>.Shared.Return(scratch);
         }
     }
 
-    private static byte[] WriteTilesToBytes(ChunkData chunk, BitArray vanillaFrames)
+    private static int WriteTileRuns(ChunkData chunk, (byte[] Scratch, BitArray Frames, bool[] Batching) output)
     {
-        using MemoryStream stream = new();
-        using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
-        // 四级标头、带帧和颜色的图格、宽墙与颜色、液量与宽 ID、两字节重复数。
-        byte[] buffer = new byte[4 + 7 + 3 + 3 + 2];
+        (byte[] scratch, BitArray vanillaFrames, bool[] batching) = output;
+        byte[] buffer = new byte[MaxTileRecordBytes];
+        int written = 0;
         for (int x = 0; x < chunk.Width; x++)
         {
             for (int y = 0; y < chunk.Height; y++)
@@ -663,8 +785,7 @@ public static class ChunkSerializer
                 int nextY = y + 1;
                 int remaining = chunk.Height - y - 1;
                 bool allowsSaveCompressionBatching = !tile.HasTile
-                    || (tile.TileType < TileID.Sets.AllowsSaveCompressionBatching.Length
-                        && TileID.Sets.AllowsSaveCompressionBatching[tile.TileType]);
+                    || (tile.TileType < batching.Length && batching[tile.TileType]);
                 while (remaining > 0 && allowsSaveCompressionBatching)
                 {
                     TileSnapshot nextTile = chunk[x, nextY];
@@ -724,11 +845,12 @@ public static class ChunkSerializer
                     }
                 }
 
-                writer.Write(buffer, 0, length);
+                buffer.AsSpan(0, length).CopyTo(scratch.AsSpan(written));
+                written += length;
             }
         }
 
-        return stream.ToArray();
+        return written;
     }
 
     private static void ReadTilesFromBytes(ChunkData chunk, TagCompound tag)
@@ -741,7 +863,7 @@ public static class ChunkSerializer
             if (packed.Length != (TileID.Count + 7) / 8) throw new InvalidDataException("Invalid vanilla frame table.");
             frames = new BitArray(packed);
         }
-        // 旧主记录还写入了模组层。只用保存时的 ID 决定读几个字节，当前注册表不参与解码。
+        // 旧主记录还写入了模组层。只用保存时的ID决定读几个字节，当前注册表不参与解码。
         Dictionary<ushort, bool>? modFrames = null;
         if (frames == null && chunk.ModTiles.Count != 0)
         {
@@ -825,7 +947,7 @@ public static class ChunkSerializer
 
     private static int WriteTile(TileSnapshot tile, (byte[] Buffer, BitArray Frames) output)
     {
-        // WorldFile.SaveWorldTiles 只保存原版层。裁剪值副本，不改动参与合批的快照。
+        // WorldFile.SaveWorldTiles只保存原版层。裁剪值副本，不改动参与合批的快照。
         if (tile.TileType >= TileID.Count) tile.HasTile = false;
         if (tile.WallType >= WallID.Count) tile.WallType = 0;
         byte[] buffer = output.Buffer;
@@ -897,7 +1019,7 @@ public static class ChunkSerializer
             }
         }
 
-        // v8 将类型和液量一起按列游程压缩。默认干格不写，水只写液量，其他类型即使干燥也写原值。
+        // v8将类型和液量一起按列游程压缩。默认干格不写，水只写液量，其他类型即使干燥也写原值。
         if (tile.LiquidType != LiquidID.Water)
         {
             bool wide = tile.LiquidType > byte.MaxValue;

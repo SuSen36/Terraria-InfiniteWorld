@@ -134,7 +134,7 @@ internal static class GroundPlants
                         for (int version = ChunkGenerator.RegionalJungleChestsVersion; version < inputLayer._version; version++)
                             foreach ((ushort type, bool solid) in inputLayer._region.SolidityChanges(version)) inputLayer._lateSolid[type] = solid;
                     }
-                    // 禁止地形刷帧在 Check3x2 的拆除过程中重新校验同一物件。
+                    // 禁止地形刷帧在Check3x2的拆除过程中重新校验同一物件。
                     inputLayer._destroyObject = true;
                     inputLayer.CheckLargePile(col, row);
                     inputLayer._destroyObject = false;

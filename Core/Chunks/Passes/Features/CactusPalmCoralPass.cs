@@ -11,7 +11,7 @@ using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
 /// <summary>
-/// 沙漠仙人掌与海洋棕榈。对应原版 "Cactus, Palm Trees, & Coral"（AddGenPasses 第 96 项）。
+/// 沙漠仙人掌与海洋棕榈。对应原版 "Cactus, Palm Trees, & Coral"（AddGenPasses第96项）。
 ///
 /// 绿洲中心由Oasis发布，海岸按全球气候段识别，海岸段共用母本3～12的分母，内陆为8或Remix的2。
 /// </summary>

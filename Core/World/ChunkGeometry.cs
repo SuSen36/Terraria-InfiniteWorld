@@ -3,14 +3,14 @@ using System;
 namespace TerrariaInfiniteWorld.Core.World;
 
 /// <summary>
-/// chunk 几何工具类。定义 chunk 默认尺寸（200×150），
-/// 提供全局坐标↔chunk 坐标的转换，以及 FloorDiv/FloorMod 负数安全运算。
+/// chunk几何工具类。定义chunk默认尺寸（200×150），
+/// 提供全局坐标↔chunk坐标的转换，以及FloorDiv/FloorMod负数安全运算。
 /// </summary>
 public sealed class ChunkGeometry
 {
-    /// <summary>默认 chunk 宽度（图格），与 Terraria 网络 section 对齐。</summary>
+    /// <summary>默认chunk宽度（图格），与Terraria网络section对齐。</summary>
     public const int DefaultWidth = 200;
-    /// <summary>默认 chunk 高度（图格）。</summary>
+    /// <summary>默认chunk高度（图格）。</summary>
     public const int DefaultHeight = 150;
 
     public ChunkGeometry(int width = DefaultWidth, int height = DefaultHeight)
@@ -68,7 +68,7 @@ public sealed class ChunkGeometry
 
         int count = windowWidth / Width;
         long center = FloorDiv(globalTileX, Width);
-        // 只有整列的每个 tile 均能表示为 long 时，才能交给生成器。
+        // 只有整列的每个tile均能表示为long时，才能交给生成器。
         long first = long.MinValue / Width;
         long last = FloorDiv(long.MaxValue - (Width - 1), Width);
         long start = Math.Clamp(center, first + count / 2, last - (count - 1 - count / 2)) - count / 2;

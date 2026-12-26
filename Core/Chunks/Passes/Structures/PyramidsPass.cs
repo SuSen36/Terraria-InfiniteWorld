@@ -37,7 +37,7 @@ public sealed class PyramidsPass : StructurePass
 				if (x <= 300 || x >= settings.Width - 300 || settings.Anniversary && desert.Contains(x, y)) continue;
 				if (settings.DungeonSide < 0 && x < dungeonX + settings.Width * 0.15 ||
 					settings.DungeonSide > 0 && x > dungeonX - settings.Width * 0.15) continue;
-				// 母本比较 PyrX[0..i)，即使早先的沙丘没通过选址也占用间距。周年塔不在该序列内。
+				// 母本比较PyrX[0..i)，即使早先的沙丘没通过选址也占用间距。周年塔不在该序列内。
 				int prior = 0;
 				while (prior < index && Math.Abs(x - dunes[prior].X) >= separation) prior++;
 				if (prior == index) candidates.Add((x, y, index));
@@ -72,7 +72,7 @@ public sealed class PyramidsPass : StructurePass
 				}));
 				first = end;
 			}
-			layer.BindSites(sites);
+			layer.BindSites(sites, resolveAnchors: true);
 		})?.ProjectStructures(ctx);
 	}
 

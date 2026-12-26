@@ -12,6 +12,7 @@ using MonoMod.Cil;
 using ReLogic.Threading;
 using Terraria;
 using Terraria.Graphics.Light;
+using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
@@ -165,6 +166,7 @@ public sealed partial class InfiniteWorldSystem
 
 	public override void Unload()
 	{
+		ChunkGenTasks.Unload();
 		On_Sign.TextSign -= OnSignTextChanged;
 		On_WorldGen.SmashAltar -= OnSmashAltar;
 		On_WorldGen.OreRunner -= OnOreRunner;
@@ -309,8 +311,8 @@ public sealed partial class InfiniteWorldSystem
 			_mapLightPassesRemaining = MapLightRecoveryPasses;
 		}
 
-		// 现代引擎的 Clear 保留处理矩形和阶段。经过一轮才允许用新矩形导出。
-		// renderNow 和闪电的预跑可能还持有上一帧的 firstTile/lastTile。
+		// 现代引擎的Clear保留处理矩形和阶段。经过一轮才允许用新矩形导出。
+		// renderNow和闪电的预跑可能还持有上一帧的firstTile/lastTile。
 		return _mapLightPassesRemaining > 0 ? current : requested;
 	}
 
@@ -389,7 +391,7 @@ public sealed partial class InfiniteWorldSystem
 			bool Ready(int x, int y) => window.ContainsLocal(x * width, y * height) &&
 				(!UsesRemoteWindowState || (sections?.SectionLoaded(x, y) == true && !_mapLightMissingSections.Contains(new Point(x, y))));
 
-			// 原版只接收一个矩形。边界未就绪时，从离导出中心最近的可用 section 向外扩张。
+			// 原版只接收一个矩形。边界未就绪时，从离导出中心最近的可用section向外扩张。
 			Point center = new(area.Center.X / width, area.Center.Y / height);
 			Point nearest = default;
 			int nearestDistance = int.MaxValue;

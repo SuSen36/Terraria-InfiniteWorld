@@ -3,9 +3,8 @@ using System.Collections.Generic;
 namespace TerrariaInfiniteWorld.Core.Biomes;
 
 /// <summary>
-/// 群系数据定义。
 /// 定义群系的所有可配置属性，全部用代码定义而不是JSON。
-/// 结算时遍历 chunk 中每个 Tile，按群系查表替换。
+/// 结算时遍历chunk中每个Tile，按群系查表替换。
 /// </summary>
 public class BiomeData
 {
@@ -34,12 +33,12 @@ public class BiomeData
 	public int ValleyWeight { get; set; } = 20;
 
 	// 从上到下分层：ON_FLOOR → 泥土层 → 岩层顶部（sub-surface）→ 岩层深处
-	// 每层有 tile 和 wall 两种替换
+	// 每层有tile和wall两种替换
 
 	/// <summary>地表最顶层方块替换（ON_FLOOR）。</summary>
 	public Dictionary<ushort, ushort> SurfaceTileReplacements { get; } = new();
 
-	/// <summary>水下表地表方块替换（water check + ON_FLOOR）。为空则回退到 SurfaceTileReplacements。</summary>
+	/// <summary>水下表地表方块替换（water check + ON_FLOOR）。为空则回退到SurfaceTileReplacements。</summary>
 	public Dictionary<ushort, ushort> UnderwaterSurfaceTileReplacements { get; } = new();
 
 	/// <summary>泥土层方块替换（地表以下、岩层以上）。</summary>
@@ -87,7 +86,7 @@ public class BiomeData
 
 	public BiomeLiquidInfo LiquidInfo { get; set; } = new();
 
-	// --- 装饰密度（兼容旧字段）---
+	// 装饰密度字段，仅用于兼容旧字段，生成逻辑不再读取。
 	public double GrassDensity { get; set; }
 	public double FlowerDensity { get; set; }
 	public double VineDensity { get; set; }
@@ -108,9 +107,6 @@ public enum BiomeCategory
 	Underworld,
 }
 
-/// <summary>
-/// 地形修改信息。
-/// </summary>
 public class BiomeTerrainInfo
 {
 	public string Name { get; set; } = "FlatTerrain";
@@ -121,7 +117,7 @@ public class BiomeTerrainInfo
 
 /// <summary>
 /// 树木信息。
-/// styles: 树干方块 ID 列表（如 oak, birch, jungle 等）。
+/// styles: 树干方块ID列表（如oak, birch, jungle等）。
 /// density: 生成密度 [0, 1]。
 /// </summary>
 public class BiomeTreeInfo
@@ -132,8 +128,8 @@ public class BiomeTreeInfo
 
 /// <summary>
 /// 蘑菇信息。
-/// capStyles: 蘑菇帽方块 ID 列表。
-/// stemStyle: 蘑菇柄方块 ID。
+/// capStyles: 蘑菇帽方块ID列表。
+/// stemStyle: 蘑菇柄方块ID。
 /// density: 生成密度 [0, 1]。
 /// </summary>
 public class BiomeMushroomInfo
@@ -144,27 +140,25 @@ public class BiomeMushroomInfo
 }
 
 /// <summary>
-/// 建筑信息。
-/// 每个 BiomeBuildingInfo 描述一种建筑及其在该群系中的生成参数。
+/// 每个BiomeBuildingInfo描述一种建筑及其在该群系中的生成参数。
 /// </summary>
 public class BiomeBuildingInfo
 {
-	/// <summary>建筑类型标识（对应 StructureType 枚举）。</summary>
+	/// <summary>建筑类型标识（对应StructureType枚举）。</summary>
 	public StructureType StructureType { get; set; }
 
 	public double Density { get; set; }
 
 	public bool FixSurfaceLine { get; set; } = true;
 
-	/// <summary>建筑在 chunk 内的 X 起始范围（局部坐标）。</summary>
+	/// <summary>建筑在chunk内的X起始范围（局部坐标）。</summary>
 	public int GenBeginX { get; set; }
 
-	/// <summary>建筑在 chunk 内的 X 结束范围（局部坐标）。</summary>
+	/// <summary>建筑在chunk内的X结束范围（局部坐标）。</summary>
 	public int GenEndX { get; set; } = 200;
 }
 
 /// <summary>
-/// 子群系信息。
 /// 在主群系内嵌入子群系区域（如丛林内的沙漠、雪地内的冰窟等）。
 /// </summary>
 public class BiomeSubBiomeInfo
@@ -175,19 +169,16 @@ public class BiomeSubBiomeInfo
 
 	public int MaxSize { get; set; } = 300;
 
-	/// <summary>子群系 X 起始范围（局部坐标）。</summary>
+	/// <summary>子群系X起始范围（局部坐标）。</summary>
 	public int MinX { get; set; }
 
-	/// <summary>子群系 X 结束范围（局部坐标）。</summary>
+	/// <summary>子群系X结束范围（局部坐标）。</summary>
 	public int MaxX { get; set; } = 200;
 
 	/// <summary>最大深度（从地表向下）。</summary>
 	public int Depth { get; set; } = 150;
 }
 
-/// <summary>
-/// 液体信息。
-/// </summary>
 public class BiomeLiquidInfo
 {
 	/// <summary>液体类型：0=无, 1=水, 2=岩浆, 3=蜂蜜。</summary>
@@ -197,7 +188,7 @@ public class BiomeLiquidInfo
 }
 
 /// <summary>
-/// 自然结构类型枚举。对应原版 Terraria 的各类自然生成结构。
+/// 自然结构类型枚举。对应原版Terraria的各类自然生成结构。
 /// </summary>
 public enum StructureType
 {

@@ -4,20 +4,20 @@ using TerrariaInfiniteWorld.Core.Biomes;
 namespace TerrariaInfiniteWorld.Core.World;
 
 /// <summary>
-/// 结构锚点系统。为原版"每个世界 N 个"的大型结构提供确定性定位。
+/// 结构锚点系统。为原版"每个世界N个"的大型结构提供确定性定位。
 ///
-/// 原版模式：Dungeon 在世界右侧、Temple 在 Jungle 区域、浮空岛均匀分布等，
-/// 都依赖 maxTilesX 的固定比例定位。
+/// 原版模式：Dungeon在世界右侧、Temple在Jungle区域、浮空岛均匀分布等，
+/// 都依赖maxTilesX的固定比例定位。
 ///
-/// 无限世界模式：结构按固定间隔排列，间隔由 hash 决定波动。
-/// index=0 在 spawn 附近，正负方向各延伸。
+/// 无限世界模式：结构按固定间隔排列，间隔由hash决定波动。
+/// index=0在spawn附近，正负方向各延伸。
 /// 群系限定结构（Temple、Pyramid）只在对应群系段内选取锚点。
 ///
-/// 参考原版 WorldGen.cs：
-///   - Dungeon: 世界右侧约 30% 处
-///   - Jungle Temple: Jungle 区域内
+/// 参考原版WorldGen.cs：
+///   - Dungeon: 世界右侧约30% 处
+///   - Jungle Temple: Jungle区域内
 ///   - Floating Islands: 均匀分布在天空中
-///   - Pyramids: Desert 区域内
+///   - Pyramids: Desert区域内
 /// </summary>
 internal sealed class StructureAnchors
 {
@@ -33,7 +33,7 @@ internal sealed class StructureAnchors
 		_biomes = biomes;
 	}
 
-	/// <summary>index=0 在 spawn 附近，正方向 index=1,2,3,...，负方向 index=-1,-2,...</summary>
+	/// <summary>index=0在spawn附近，正方向index=1,2,3,...，负方向index=-1,-2,...</summary>
 	public long GetAnchorX(StructureSalt structure, long index)
 	{
 		int salt = (int)structure;
@@ -51,7 +51,7 @@ internal sealed class StructureAnchors
 		List<long> result = new();
 		long interval = GetBaseInterval(structure);
 
-		// 估算可能的 index 范围
+		// 估算可能的index范围
 		long minIndex = (startX / interval) - 2;
 		long maxIndex = (endX / interval) + 2;
 
@@ -69,7 +69,7 @@ internal sealed class StructureAnchors
 	public long GetBiomeAnchoredX(StructureSalt structure, long index, BiomeType requiredBiome)
 	{
 		int salt = (int)structure;
-		var key = (salt * 7919, index); // 用不同 salt 区分群系限定版本
+		var key = (salt * 7919, index); // 用不同salt区分群系限定版本
 		if (_cache.TryGetValue(key, out long cached))
 			return cached;
 
@@ -85,7 +85,7 @@ internal sealed class StructureAnchors
 		// 基础位置：index * interval
 		long baseX = index * interval;
 
-		// 加上 hash 波动（±interval/4 范围内）
+		// 加上hash波动（±interval/4范围内）
 		long fluctuation = HashRange(index, salt * 100, -(int)(interval / 4), (int)(interval / 4));
 		long x = baseX + fluctuation;
 
@@ -94,17 +94,17 @@ internal sealed class StructureAnchors
 
 	private long ComputeBiomeAnchoredX(int salt, long index, BiomeType requiredBiome)
 	{
-		// 策略：从 index * baseInterval 出发，向两侧搜索最近的 requiredBiome 段，
+		// 策略：从index * baseInterval出发，向两侧搜索最近的requiredBiome段，
 		// 在该段内选取一个确定性位置
 		long interval = GenDensity.VanillaLargeMaxTilesX;
 		long startSearch = index * interval;
 		long fluctuation = HashRange(index, salt * 200, -(int)(interval / 4), (int)(interval / 4));
 		startSearch += fluctuation;
 
-		// 在 startSearch 附近查找 requiredBiome 段
+		// 在startSearch附近查找requiredBiome段
 		BiomeSegment segment = _biomes.GetSegment(startSearch);
 
-		// 如果当前段不是目标群系，向两侧搜索（最多搜索 20 个段）
+		// 如果当前段不是目标群系，向两侧搜索（最多搜索20个段）
 		if (segment.Type != requiredBiome)
 		{
 			for (int offset = 1; offset <= 20; offset++)
@@ -131,7 +131,7 @@ internal sealed class StructureAnchors
 			return long.MinValue;
 		}
 
-		// 在段内选取确定性位置（段中心 ± hash 偏移，不超过段边界）
+		// 在段内选取确定性位置（段中心 ± hash偏移，不超过段边界）
 		long segCenter = segment.StartX + segment.Width / 2;
 		int maxOffset = segment.Width / 4;
 		int offset2 = HashRange(index, salt * 300, -maxOffset, maxOffset);
@@ -151,19 +151,19 @@ internal sealed class StructureAnchors
 	{
 		return structure switch
 		{
-			// 原版大世界 1 个 Dungeon → 每 8400 列 1 个
+			// 原版大世界1个Dungeon → 每8400列1个
 			StructureSalt.Dungeon => GenDensity.VanillaLargeMaxTilesX,
-			// 原版大世界 1 个 Temple → 每 8400 列 1 个
+			// 原版大世界1个Temple → 每8400列1个
 			StructureSalt.JungleTemple => GenDensity.VanillaLargeMaxTilesX,
-			// 原版大世界 ~8 个浮空岛 → 每 ~1050 列 1 个
+			// 原版大世界 ~8个浮空岛 → 每 ~1050列1个
 			StructureSalt.FloatingIsland => GenDensity.VanillaLargeMaxTilesX / 8,
-			// 原版大世界 ~3 个金字塔 → 每 ~2800 列 1 个
+			// 原版大世界 ~3个金字塔 → 每 ~2800列1个
 			StructureSalt.Pyramid => GenDensity.VanillaLargeMaxTilesX / 3,
-			// 原版大世界 ~8 个蜘蛛洞 → 每 ~1050 列 1 个
+			// 原版大世界 ~8个蜘蛛洞 → 每 ~1050列1个
 			StructureSalt.SpiderCave => GenDensity.VanillaLargeMaxTilesX / 8,
-			// 原版大世界 ~5 个宝石洞 → 每 ~1680 列 1 个
+			// 原版大世界 ~5个宝石洞 → 每 ~1680列1个
 			StructureSalt.GemCave => GenDensity.VanillaLargeMaxTilesX / 5,
-			// 原版大世界 ~5 个蜂巢 → 每 ~1680 列 1 个
+			// 原版大世界 ~5个蜂巢 → 每 ~1680列1个
 			StructureSalt.Hive => GenDensity.VanillaLargeMaxTilesX / 5,
 			_ => GenDensity.VanillaLargeMaxTilesX,
 		};
@@ -190,8 +190,8 @@ internal sealed class StructureAnchors
 }
 
 /// <summary>
-/// 结构类型 salt 值。用于区分不同结构的锚点序列。
-/// 每种结构有独立的 hash salt，确保不同结构的位置不相关。
+/// 结构类型salt值。用于区分不同结构的锚点序列。
+/// 每种结构有独立的hash salt，确保不同结构的位置不相关。
 /// </summary>
 internal enum StructureSalt
 {

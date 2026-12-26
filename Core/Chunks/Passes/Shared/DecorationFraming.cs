@@ -52,14 +52,14 @@ internal static class DecorationFraming
                     : (Connects(in inputLayer.Cell(col, row - 1)) ? 1 : 0) | (Connects(in inputLayer.Cell(col - 1, row)) ? 2 : 0) |
                       (Connects(in inputLayer.Cell(col + 1, row)) ? 4 : 0) | (Connects(in inputLayer.Cell(col, row + 1)) ? 8 : 0);
                 int variant = t.WallFrameBits & 3;
-                if (t.WallType is 146 or 147 or 167 or 179) variant = WallPhlebasVariants[row % 4, col % 3];
+                if (t.WallType is 146 or 147 or 167 or 179) variant = WallPhlebasVariants[row % 4, ChunkGeometry.FloorMod(inputLayer.PlantGlobalX(col), 3)];
                 else if (t.WallType is 185 or 224 or 274 or (>= 323 and <= 330)) variant = (col & 1) + 2 * (row & 1);
                 else if (col == x && row == y)
                 {
                     variant = inputLayer._random.Next(3);
                     if (t.WallType == 21 && inputLayer._random.Next(2) == 0) variant = 2;
                 }
-                ushort bits = DesertWallFrame(mask, col, row, variant);
+                ushort bits = DesertWallFrame(mask, mask == 15 ? inputLayer.PlantGlobalX(col) : col, row, variant);
                 if (t.WallFrameBits != bits) inputLayer.Cell(col, row, true).WallFrameBits = bits;
             }
         }
@@ -105,12 +105,15 @@ internal static class DecorationFraming
         else if (Attached(left) && !left.HalfBlock && left.Slope is not (1 or 3) && !inputLayer._settings.DecorationRules.IsClosedDoor(left.TileType)) start = 108;
         else if (Attached(right) && !right.HalfBlock && right.Slope is not (2 or 4) && !inputLayer._settings.DecorationRules.IsClosedDoor(right.TileType)) start = 162;
         else if (Attached(above) && above.Slope is not (3 or 4)) start = 54;
+        // 原版对裸露宝石先抽帧，再检查支撑和旧帧。微型群系的后续笔触共用本次放置的随机源。
+        int variant = inputLayer._version == ChunkGenerator.RegionalMicroBiomesVersion ? inputLayer.FrameRandom.Next(3) : -1;
         int frame = inputLayer.Cell(x, y).FrameY;
         if (start < 0) inputLayer.KillDecorationTile(x, y);
         else if (frame < start || frame > start + 36)
         {
-            ChunkRandomState source = new(inputLayer.Region.Settings.Seed, inputLayer.PlantGlobalX(x));
-            inputLayer.Cell(x, y, true).FrameY = (short)(start + source.HashRange(y, GemFrameSalt, 0, 3) * 18);
+            if (variant < 0)
+                variant = new ChunkRandomState(inputLayer.Region.Settings.Seed, inputLayer.PlantGlobalX(x)).HashRange(y, GemFrameSalt, 0, 3);
+            inputLayer.Cell(x, y, true).FrameY = (short)(start + variant * 18);
         }
 
         bool Attached(TileSnapshot tile) => tile.HasTile && !tile.Inactive && inputLayer.DecorationMaterialSolid(tile.TileType);
@@ -185,9 +188,9 @@ internal static class DecorationFraming
     ];
     private static readonly int[,] CenterFrames = { { 2, 0, 0 }, { 0, 1, 4 }, { 0, 3, 0 } };
 
-    internal static ushort DesertWallFrame(int mask, int x, int y, int variant)
+    internal static ushort DesertWallFrame(int mask, long x, int y, int variant)
     {
-        if (mask == 15) mask += CenterFrames[x % 3, y % 3];
+        if (mask == 15) mask += CenterFrames[ChunkGeometry.FloorMod(x, 3), y % 3];
         return WallFrames[mask * 4 + variant];
     }
 }

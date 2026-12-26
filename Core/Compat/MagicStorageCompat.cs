@@ -14,7 +14,7 @@ using ComponentManager = MagicStorage.Components.TEStorageCenter.ConnectedCompon
 
 namespace TerrariaInfiniteWorld.Core.Compat;
 
-/// <summary>只保存组件指向中心的边。反向索引由 Magic Storage 自己分类、去重并重建。</summary>
+/// <summary>只保存组件指向中心的边。反向索引由Magic Storage自己分类、去重并重建。</summary>
 [ExtendsFromMod(ModName)]
 internal sealed class MagicStorageCompat : ILoadable
 {
@@ -57,7 +57,7 @@ internal sealed class MagicStorageCompat : ILoadable
 			mod.Logger.Warn($"Magic Storage compatibility disabled: expected {SupportedVersion}, found {storage?.Version}.");
 		else if (Instance == null)
 		{
-			// Link 会立即发包。布局提交前不能向客户端发送新坐标，也不应重发整个存储网络。
+			// Link会立即发包。布局提交前不能向客户端发送新坐标，也不应重发整个存储网络。
 			if (Main.dedServ)
 			{
 				SendUpdate send = NetHelper.SendTEUpdate;
@@ -140,7 +140,7 @@ internal sealed class MagicStorageCompat : ILoadable
 
 	private void CaptureDeferred(TEStorageCenter center, (ActiveWindow Previous, ActiveWindow Next) move)
 	{
-		// 客户端可能只收到中心，组件所在的 section 尚未到达。Save 不会像 GetAllComponents 那样触发即时解析。
+		// 客户端可能只收到中心，组件所在的section尚未到达。Save不会像GetAllComponents那样触发即时解析。
 		TagCompound network = new();
 		center.ComponentManager.Save(network);
 		foreach (Point16 point in network.GetCompound("components").GetList<Point16>("locations"))
@@ -179,7 +179,7 @@ internal sealed class MagicStorageCompat : ILoadable
 
 	internal void PrepareLoad(TileEntity entity, TagCompound data)
 	{
-		// 原生 LoadData 会按旧 local 坐标立即查 ByPosition 并反向改写其它实体。
+		// 原生LoadData会按旧local坐标立即查ByPosition并反向改写其它实体。
 		// 只剥离克隆中的派生索引；物品、权限、合成站等仍由原模组读取。
 		if (entity is TEStorageCenter)
 		{
@@ -206,7 +206,7 @@ internal sealed class MagicStorageCompat : ILoadable
 		}
 	}
 
-	// 活动区由 tML 自己保存，不经过 chunk 的 RestoreEntity。补记离窗边和依赖加载顺序的远程访问点。
+	// 活动区由tML自己保存，不经过chunk的RestoreEntity。补记离窗边和依赖加载顺序的远程访问点。
 	internal void SaveWorld(TagCompound tag, ActiveWindow window)
 	{
 		List<TagCompound> links = new();
@@ -250,11 +250,11 @@ internal sealed class MagicStorageCompat : ILoadable
 
 	internal void RebuildLinks()
 	{
-		// 旧 chunk 未记录原布局，不能用旧 local 绑定同坐标的另一座仓库。只沿原模组的实际连接器查找。
+		// 旧chunk未记录原布局，不能用旧local绑定同坐标的另一座仓库。只沿原模组的实际连接器查找。
 		foreach (TEStorageComponent component in _legacyComponents)
 			component.StorageCenter = TEStorageComponent.FindStorageCenter(component.Position);
 		_legacyComponents.Clear();
-		// 所有 Position 已注册后再接线，避免先加载中心或先加载单元产生不同结果。
+		// 所有Position已注册后再接线，避免先加载中心或先加载单元产生不同结果。
 		foreach (TileEntity entity in _projected)
 		{
 			if (entity is not TEStorageCenter center)
@@ -290,7 +290,7 @@ internal sealed class MagicStorageCompat : ILoadable
 
 	internal void SyncRestoredCenters()
 	{
-		// 回窗的子组件由 section 发送；已留在客户端的中心则需要补发新索引。
+		// 回窗的子组件由section发送；已留在客户端的中心则需要补发新索引。
 		foreach (Point16 position in _restoredCenters)
 		{
 			if (TileEntity.ByPosition.TryGetValue(position, out TileEntity entity) && entity is TEStorageCenter)

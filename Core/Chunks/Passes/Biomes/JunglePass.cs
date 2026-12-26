@@ -18,6 +18,16 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Biomes;
 
 public sealed class JunglePass : BiomePass
 {
+	// 中心未放置前，四邻不可能已有四向连接。原版墙帧的低两位是样式，十字连接由帧表反查。
+	private static readonly byte[] WallConnections = new byte[512];
+
+	static JunglePass()
+	{
+		for (byte mask = 0; mask < 15; mask++)
+		for (int variant = 0; variant < 4; variant++)
+			WallConnections[DecorationFraming.DesertWallFrame(mask, 0, 0, variant)] = mask;
+	}
+
 	public JunglePass() : base("JunglePass", BiomeType.Jungle, 2.0,
 		PassCategory.TerrainShape,
 		PassReadScope.TargetPlusLocalNeighbor, PassWriteScope.TargetChunkOnly,
@@ -41,6 +51,9 @@ public sealed class JunglePass : BiomePass
 			{
 				field = new JungleField(ctx);
 				TerrainRegionSettings settings = region.Settings;
+				// 同一笔刷锚点下按块列借页；换列只归还引用，前态仍归JungleField。
+				JungleBlock?[] brushPages = new JungleBlock?[(settings.Height + ChunkGeometry.DefaultHeight - 1) / ChunkGeometry.DefaultHeight];
+				int brushColumn = -1;
 				bool hasCellBlock = false;
 				ChunkCoord lastCellKey = default;
 				JungleBlock? lastCellBlock = null;
@@ -196,6 +209,7 @@ public sealed class JunglePass : BiomePass
 					}
 				}
 				{
+					brushColumn = -1;
 					int mudX = oldX;
 					int mudY = oldY;
 					for (int i = 0; (double)i <= 20.0 * worldScale; i++)
@@ -427,7 +441,8 @@ public sealed class JunglePass : BiomePass
 						for (int jitter = -10; jitter <= 10; jitter++)
 							wallLimits[jitter + 10] = wallStrength * (1.0 + jitter * 0.01);
 					}
-					bool repeatMud = type == 59 && !paintWalls;
+					bool repeatMud = type == 59;
+					double guaranteed = paintWalls ? Math.Min(limits[0], wallLimits[0]) : limits[0];
 					int previousLeft = 0, previousRight = 0, previousTop = 0, previousBottom = 0;
 					double previousX = 0, previousY = 0;
 					int remaining = steps;
@@ -454,6 +469,11 @@ public sealed class JunglePass : BiomePass
 							{
 								chunkX = col / ChunkGeometry.DefaultWidth;
 								sliceEnd = (chunkX + 1) * ChunkGeometry.DefaultWidth;
+								if (chunkX != brushColumn)
+								{
+									Array.Clear(brushPages);
+									brushColumn = chunkX;
+								}
 								field.EventCenter = new ChunkCoord(chunkX, 0);
 								hasCellBlock = false;
 							}
@@ -477,15 +497,37 @@ public sealed class JunglePass : BiomePass
 								double inner = limits[0] - Math.Abs(col - previousX);
 								int from = Math.Max(Math.Max(first, previousTop), (int)(previousY - inner) + 1);
 								int to = Math.Min(Math.Min(end, previousBottom), (int)(previousY + inner));
+								if (paintWalls)
+								{
+									// 只折叠本步泥刷和墙刷都必中的交集。底部三行的深度抽样不固定。
+									double core = guaranteed - distanceX;
+									from = Math.Max(from, (int)(cy - core) + 1);
+									to = Math.Min(to, Math.Min((int)(cy + core), settings.Height - 212));
+								}
 								if (from < to) (skipStart, skipEnd) = (from, to);
 							}
 							for (int row = first; row < end; row++)
 							{
 								if (row == skipStart)
 								{
-									rng.Advance(skipEnd - skipStart);
-									row = skipEnd - 1;
-									continue;
+									if (!paintWalls)
+									{
+										rng.Advance(skipEnd - skipStart);
+										row = skipEnd - 1;
+										continue;
+									}
+									// 旧墙不能被覆盖。连续段每格只抽泥半径、底界、墙半径和深度，不抽墙帧。
+									// 跨页与空墙仍按原序执行，不能因本次跳过而提前借邻页。
+									int stop = Math.Min(skipEnd, blockTop + ChunkGeometry.DefaultHeight - 1);
+									if (insideColumn && row > blockTop && row < stop)
+									{
+										TileSnapshot[] page = block!.Tiles;
+										int start = row;
+										while (row < stop && page[column + row - blockTop].WallType != 0) row++;
+										if (row > start) rng.Advance((row - start) * 4);
+									}
+									skipStart = row + 1 < skipEnd ? row + 1 : end;
+									if (row == end) break;
 								}
 								double limit = limits[rng.Next(-10, 11) + 10];
 								double distance = distanceX + Math.Abs(row - cy);
@@ -497,7 +539,7 @@ public sealed class JunglePass : BiomePass
 									{
 										int aboveChunkY = (row - 1) / ChunkGeometry.DefaultHeight;
 										blockTop = aboveChunkY * ChunkGeometry.DefaultHeight;
-										block = field.ReadMudGrassSource(new ChunkCoord(chunkX, aboveChunkY), retain: true);
+										block = brushPages[aboveChunkY] ??= field.ReadMudGrassSource(new ChunkCoord(chunkX, aboveChunkY), retain: true);
 									}
 									int localY = row - blockTop;
 									ushort above = block!.Tiles[column + localY - 1].WallType;
@@ -528,7 +570,7 @@ public sealed class JunglePass : BiomePass
 								{
 									int chunkY = row / ChunkGeometry.DefaultHeight;
 									blockTop = chunkY * ChunkGeometry.DefaultHeight;
-									block = field.ReadMudGrassSource(new ChunkCoord(chunkX, chunkY), retain: true);
+									block = brushPages[chunkY] ??= field.ReadMudGrassSource(new ChunkCoord(chunkX, chunkY), retain: true);
 								}
 								int index = column + row - blockTop;
 								if (!block!.Dirty[index])
@@ -573,7 +615,7 @@ public sealed class JunglePass : BiomePass
 						{
 							previousLeft = left;
 							previousRight = right;
-							previousTop = Math.Max(top, surface + 49);
+							previousTop = Math.Max(top, Math.Max(surface + 49, region.WorldLayers.Surface + DirtWallBackgroundsPass.MaxDirtWallDepth + 1));
 							previousBottom = bottom;
 							previousX = cx;
 							previousY = cy;
@@ -610,6 +652,7 @@ public sealed class JunglePass : BiomePass
 					// 墙斑最多32步，半径至多10格，不会越过一圈邻页。
 					field.EventCenter = field._geometry.GetChunkCoord(i, j);
 					hasCellBlock = false;
+					brushColumn = -1;
 					double num = random.Next(8, 21);
 					double num2 = random.Next(8, 33);
 					ReadOnlySpan<double> limits = RegionalTileRunner.RadiusLimits(num, stackalloc double[RegionalTileRunner.JitterCount]);
@@ -654,7 +697,12 @@ public sealed class JunglePass : BiomePass
 								{
 									int chunkX = k / ChunkGeometry.DefaultWidth, chunkY = l / ChunkGeometry.DefaultHeight;
 									blockTop = chunkY * ChunkGeometry.DefaultHeight;
-									block = field.ReadMudGrassSource(new ChunkCoord(chunkX, chunkY), retain: true);
+									if (chunkX != brushColumn)
+									{
+										Array.Clear(brushPages);
+										brushColumn = chunkX;
+									}
+									block = brushPages[chunkY] ??= field.ReadMudGrassSource(new ChunkCoord(chunkX, chunkY), retain: true);
 								}
 								int index = column + l - blockTop;
 								ref TileSnapshot tile = ref block!.Tiles[index];
@@ -706,34 +754,62 @@ public sealed class JunglePass : BiomePass
 						}
 						owner.Tiles[center].WallType = wall;
 					}
-					// 九格墙帧还向外读一格，边沿保留原来的邻页访问顺序。
-					if (localX < 2 || localX >= ChunkGeometry.DefaultWidth - 2 || localY < 2 || localY >= ChunkGeometry.DefaultHeight - 2)
-						owner = null;
-					TileSnapshot[]? tiles = owner?.Tiles;
-					for (int col = x - 1; col <= x + 1; col++)
+					const int stride = ChunkGeometry.DefaultHeight;
+					bool deep = y > region.WorldLayers.Surface + DirtWallBackgroundsPass.MaxDirtWallDepth + 1;
+					if (deep)
 					{
-						int index = (localX + col - x) * ChunkGeometry.DefaultHeight + localY - 1;
-						for (int row = y - 1; row <= y + 1; row++, index++)
+						// 深层已有墙均由本轮放置，已经登记。相邻墙只新增指向中心的连接，斜角不变。
+						int index = localX * stride + localY;
+						TileSnapshot[]? page = owner != null && localX > 0 && localX < ChunkGeometry.DefaultWidth - 1 && localY > 0 && localY < stride - 1
+							? owner.Tiles : null;
+						int mask = page == null
+							? (WallAt(x, y - 1) > 0 ? 1 : 0) | (WallAt(x - 1, y) > 0 ? 2 : 0) |
+							  (WallAt(x + 1, y) > 0 ? 4 : 0) | (WallAt(x, y + 1) > 0 ? 8 : 0)
+							: (page[index - 1].WallType > 0 ? 1 : 0) | (page[index - stride].WallType > 0 ? 2 : 0) |
+							  (page[index + stride].WallType > 0 ? 4 : 0) | (page[index + 1].WallType > 0 ? 8 : 0);
+						ref TileSnapshot placed = ref (page == null ? ref Cell(x, y) : ref page[index]);
+						placed.WallFrameBits = DecorationFraming.DesertWallFrame(mask, x, y, random.Next(3));
+						for (; mask != 0; mask &= mask - 1)
 						{
-							if (tiles == null ? WallAt(col, row) == 0 : tiles[index].WallType == 0) continue;
-							ref TileSnapshot tile = ref (tiles == null ? ref Cell(col, row) : ref tiles[index]);
-							int mask = tiles == null
-								? (WallAt(col, row - 1) > 0 ? 1 : 0) | (WallAt(col - 1, row) > 0 ? 2 : 0) |
-								  (WallAt(col + 1, row) > 0 ? 4 : 0) | (WallAt(col, row + 1) > 0 ? 8 : 0)
-								: (tiles[index - 1].WallType > 0 ? 1 : 0) | (tiles[index - ChunkGeometry.DefaultHeight].WallType > 0 ? 2 : 0) |
-								  (tiles[index + ChunkGeometry.DefaultHeight].WallType > 0 ? 4 : 0) | (tiles[index + 1].WallType > 0 ? 8 : 0);
-							int variant = col == x && row == y ? random.Next(3) : tile.WallFrameBits & 3;
-							ushort bits = DecorationFraming.DesertWallFrame(mask, col, row, variant);
-							if (tile.WallFrameBits == bits) continue;
-							if (owner == null) Cell(col, row, true).WallFrameBits = bits;
-							else
+							int side = BitOperations.TrailingZeroCount((uint)mask);
+							int dx = side == 1 ? -1 : side == 2 ? 1 : 0;
+							int dy = side == 0 ? -1 : side == 3 ? 1 : 0;
+							ref TileSnapshot near = ref (page == null ? ref Cell(x + dx, y + dy) : ref page[index + dx * stride + dy]);
+							int links = WallConnections[near.WallFrameBits] | (8 >> side);
+							near.WallFrameBits = DecorationFraming.DesertWallFrame(links, x + dx, y + dy, near.WallFrameBits & 3);
+						}
+					}
+					else
+					{
+						// 九格墙帧还向外读一格，边沿保留原来的邻页访问顺序。
+						if (localX < 2 || localX >= ChunkGeometry.DefaultWidth - 2 || localY < 2 || localY >= ChunkGeometry.DefaultHeight - 2)
+							owner = null;
+						TileSnapshot[]? tiles = owner?.Tiles;
+						for (int col = x - 1; col <= x + 1; col++)
+						{
+							int index = (localX + col - x) * ChunkGeometry.DefaultHeight + localY - 1;
+							for (int row = y - 1; row <= y + 1; row++, index++)
 							{
-								if (!owner.Dirty[index])
+								if (tiles == null ? WallAt(col, row) == 0 : tiles[index].WallType == 0) continue;
+								ref TileSnapshot tile = ref (tiles == null ? ref Cell(col, row) : ref tiles[index]);
+								int mask = tiles == null
+									? (WallAt(col, row - 1) > 0 ? 1 : 0) | (WallAt(col - 1, row) > 0 ? 2 : 0) |
+									  (WallAt(col + 1, row) > 0 ? 4 : 0) | (WallAt(col, row + 1) > 0 ? 8 : 0)
+									: (tiles[index - 1].WallType > 0 ? 1 : 0) | (tiles[index - ChunkGeometry.DefaultHeight].WallType > 0 ? 2 : 0) |
+									  (tiles[index + ChunkGeometry.DefaultHeight].WallType > 0 ? 4 : 0) | (tiles[index + 1].WallType > 0 ? 8 : 0);
+								int variant = col == x && row == y ? random.Next(3) : tile.WallFrameBits & 3;
+								ushort bits = DecorationFraming.DesertWallFrame(mask, col, row, variant);
+								if (tile.WallFrameBits == bits) continue;
+								if (owner == null) Cell(col, row, true).WallFrameBits = bits;
+								else
 								{
-									owner.Dirty[index] = true;
-									owner.Modified.Add(index);
+									if (!owner.Dirty[index])
+									{
+										owner.Dirty[index] = true;
+										owner.Modified.Add(index);
+									}
+									tile.WallFrameBits = bits;
 								}
-								tile.WallFrameBits = bits;
 							}
 						}
 					}
@@ -903,36 +979,46 @@ public sealed class JunglePass : BiomePass
 		internal void Publish()
 		{
 			Queues = _water.ToLookup(e => _geometry.GetChunkCoord(e.X, e.Y));
-			Dictionary<Vector256<byte>, ushort> keys = new();
+			// 页内最多30000种图格。桶存首个代表格的位置加一，冲突时比较完整快照后向后探测。
+			const int bucketCount = ushort.MaxValue + 1;
+			ushort[] representatives = new ushort[bucketCount];
 			List<TileSnapshot> palette = new();
-			foreach (ChunkCoord key in _blocks.Keys)
+			foreach ((ChunkCoord key, JungleBlock block) in _blocks)
 			{
-				JungleBlock block = _blocks[key];
 				if (block.Modified.Count == 0) continue;
 				ReadOnlySpan<Vector256<byte>> tiles = MemoryMarshal.Cast<TileSnapshot, Vector256<byte>>(block.Tiles.AsSpan());
 				if (tiles.Length != block.Tiles.Length || tiles.Length > ushort.MaxValue)
 					throw new InvalidOperationException("Invalid jungle page layout.");
-				keys.Clear();
+				Array.Clear(representatives);
 				palette.Clear();
 				ushort[] indices = new ushort[tiles.Length];
 				// 相同的连续图格只查一次调色板。比较完整快照，包括未激活类型、墙帧与液体标记。
 				bool hasMud = false;
 				for (int index = 0; index < tiles.Length;)
 				{
-					ref ushort slot = ref CollectionsMarshal.GetValueRefOrAddDefault(keys, tiles[index], out bool found);
-					if (!found)
+					Vector256<byte> value = tiles[index];
+					Vector128<uint> pair = (value.GetLower() ^ value.GetUpper()).AsUInt32();
+					uint hash = unchecked((pair[0] ^ BitOperations.RotateLeft(pair[1], 7) ^ pair[2] ^ BitOperations.RotateLeft(pair[3], 13)) * 2654435761U);
+					int bucket = (int)(hash >> 16);
+					while (representatives[bucket] != 0 && tiles[representatives[bucket] - 1] != value)
+						bucket = (bucket + 1) & (bucketCount - 1);
+					ushort slot;
+					if (representatives[bucket] == 0)
 					{
+						representatives[bucket] = (ushort)(index + 1);
 						slot = (ushort)palette.Count;
 						palette.Add(block.Tiles[index]);
 						hasMud |= block.Tiles[index] is { HasTile: true, TileType: TileID.Mud };
 					}
-					Vector256<byte> value = tiles[index];
+					else slot = indices[representatives[bucket] - 1];
 					int end = index + 1;
 					while (end < tiles.Length && tiles[end] == value) end++;
-					int length = end - index;
-					if (length == 1) indices[index] = slot;
-					else indices.AsSpan(index, length).Fill(slot);
-					index += length;
+					if (end - index <= 4)
+					{
+						while (index < end) indices[index++] = slot;
+					}
+					else indices.AsSpan(index, end - index).Fill(slot);
+					index = end;
 				}
 				ulong[] written = new ulong[(tiles.Length + 63) / 64];
 				int left = checked((int)_geometry.GetChunkStartX(key)), top = _geometry.GetChunkStartY(key);

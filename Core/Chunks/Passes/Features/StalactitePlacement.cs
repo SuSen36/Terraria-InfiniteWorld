@@ -13,7 +13,6 @@ internal static class StalactitePlacement
 
     internal static void PlaceTight(this PassLayer inputLayer, int x, int y, bool spiders = false)
     {
-        Random random = inputLayer.DecorationRandom ?? inputLayer.Random;
         if (inputLayer.Cell(x, y).LiquidType != LiquidID.Shimmer)
         {
             ChunkRandomState source = new(inputLayer.Region.Settings.Seed, inputLayer.PlantGlobalX(x));
@@ -29,252 +28,28 @@ internal static class StalactitePlacement
 
     internal static void PlaceUncheckedStalactite(this PassLayer inputLayer, int x, int y, bool preferSmall, int variation, bool spiders)
     {
-        ushort num = 165;
-        variation = Math.Clamp(variation, 0, 2);
-        if (inputLayer.DecorationSolid(x, y - 1) && !inputLayer.Cell(x, y).HasTile && !inputLayer.Cell(x, y + 1).HasTile)
+        bool ceiling = inputLayer.DecorationSolid(x, y - 1) && !inputLayer.Cell(x, y).HasTile && !inputLayer.Cell(x, y + 1).HasTile;
+        bool floor = !ceiling && !spiders && inputLayer.DecorationSolid(x, y + 1) && !inputLayer.Cell(x, y).HasTile && !inputLayer.Cell(x, y - 1).HasTile;
+        if (ceiling || floor)
         {
-            if (spiders)
+            ushort above = inputLayer.Cell(x, y - 1).TileType;
+            ushort support = ceiling ? above : inputLayer.Cell(x, y + 1).TileType;
+            // 母本直立分支也用上格判断三种转化石，专用支撑样式优先。
+            int style = support switch
             {
-                int num2 = 108 + variation * 18;
-                inputLayer.Cell(x, y, true).TileType = num;
-                inputLayer.Cell(x, y, true).HasTile = true;
-                inputLayer.Cell(x, y, true).FrameX = (short)num2;
-                inputLayer.Cell(x, y, true).FrameY = 0;
-                inputLayer.Cell(x, y + 1, true).TileType = num;
-                inputLayer.Cell(x, y + 1, true).HasTile = true;
-                inputLayer.Cell(x, y + 1, true).FrameX = (short)num2;
-                inputLayer.Cell(x, y + 1, true).FrameY = 18;
-                return;
-            }
-            if (inputLayer.Cell(x, y - 1).TileType == 147 || inputLayer.Cell(x, y - 1).TileType == 161 || inputLayer.Cell(x, y - 1).TileType == 163 || inputLayer.Cell(x, y - 1).TileType == 164 || inputLayer.Cell(x, y - 1).TileType == 200)
+                _ when spiders => 108,
+                225 => 162,
+                396 or 397 => 378,
+                368 => 432,
+                367 => 486,
+                _ when support == 1 || inputLayer._settings.DecorationRules.ConvertibleMoss[support] || above is 117 or 25 or 203 => 54,
+                147 or 161 or 163 or 164 or 200 when ceiling => 0,
+                _ => -1
+            };
+            if (style >= 0)
             {
-                if (preferSmall)
-                {
-                    int num3 = variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num3;
-                    inputLayer.Cell(x, y, true).FrameY = 72;
-                }
-                else
-                {
-                    int num4 = variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num4;
-                    inputLayer.Cell(x, y, true).FrameY = 0;
-                    inputLayer.Cell(x, y + 1, true).TileType = num;
-                    inputLayer.Cell(x, y + 1, true).HasTile = true;
-                    inputLayer.Cell(x, y + 1, true).FrameX = (short)num4;
-                    inputLayer.Cell(x, y + 1, true).FrameY = 18;
-                }
-            }
-            if (inputLayer.Cell(x, y - 1).TileType == 1 || inputLayer._settings.DecorationRules.ConvertibleMoss[inputLayer.Cell(x, y - 1).TileType] || inputLayer.Cell(x, y - 1).TileType == 117 || inputLayer.Cell(x, y - 1).TileType == 25 || inputLayer.Cell(x, y - 1).TileType == 203)
-            {
-                if (preferSmall)
-                {
-                    int num5 = 54 + variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num5;
-                    inputLayer.Cell(x, y, true).FrameY = 72;
-                }
-                else
-                {
-                    int num6 = 54 + variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num6;
-                    inputLayer.Cell(x, y, true).FrameY = 0;
-                    inputLayer.Cell(x, y + 1, true).TileType = num;
-                    inputLayer.Cell(x, y + 1, true).HasTile = true;
-                    inputLayer.Cell(x, y + 1, true).FrameX = (short)num6;
-                    inputLayer.Cell(x, y + 1, true).FrameY = 18;
-                }
-            }
-            if (inputLayer.Cell(x, y - 1).TileType == 225)
-            {
-                int num7 = 162 + variation * 18;
-                inputLayer.Cell(x, y, true).TileType = num;
-                inputLayer.Cell(x, y, true).HasTile = true;
-                inputLayer.Cell(x, y, true).FrameX = (short)num7;
-                inputLayer.Cell(x, y, true).FrameY = 72;
-            }
-            if (inputLayer.Cell(x, y - 1).TileType == 396 || inputLayer.Cell(x, y - 1).TileType == 397)
-            {
-                if (preferSmall)
-                {
-                    int num8 = 378 + variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num8;
-                    inputLayer.Cell(x, y, true).FrameY = 72;
-                }
-                else
-                {
-                    int num9 = 378 + variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num9;
-                    inputLayer.Cell(x, y, true).FrameY = 0;
-                    inputLayer.Cell(x, y + 1, true).TileType = num;
-                    inputLayer.Cell(x, y + 1, true).HasTile = true;
-                    inputLayer.Cell(x, y + 1, true).FrameX = (short)num9;
-                    inputLayer.Cell(x, y + 1, true).FrameY = 18;
-                }
-            }
-            if (inputLayer.Cell(x, y - 1).TileType == 368)
-            {
-                if (preferSmall)
-                {
-                    int num10 = 432 + variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num10;
-                    inputLayer.Cell(x, y, true).FrameY = 72;
-                }
-                else
-                {
-                    int num11 = 432 + variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num11;
-                    inputLayer.Cell(x, y, true).FrameY = 0;
-                    inputLayer.Cell(x, y + 1, true).TileType = num;
-                    inputLayer.Cell(x, y + 1, true).HasTile = true;
-                    inputLayer.Cell(x, y + 1, true).FrameX = (short)num11;
-                    inputLayer.Cell(x, y + 1, true).FrameY = 18;
-                }
-            }
-            if (inputLayer.Cell(x, y - 1).TileType == 367)
-            {
-                if (preferSmall)
-                {
-                    int num12 = 486 + variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num12;
-                    inputLayer.Cell(x, y, true).FrameY = 72;
-                }
-                else
-                {
-                    int num13 = 486 + variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num13;
-                    inputLayer.Cell(x, y, true).FrameY = 0;
-                    inputLayer.Cell(x, y + 1, true).TileType = num;
-                    inputLayer.Cell(x, y + 1, true).HasTile = true;
-                    inputLayer.Cell(x, y + 1, true).FrameX = (short)num13;
-                    inputLayer.Cell(x, y + 1, true).FrameY = 18;
-                }
-            }
-        }
-        else
-        {
-            if (spiders || !inputLayer.DecorationSolid(x, y + 1) || inputLayer.Cell(x, y).HasTile || inputLayer.Cell(x, y - 1).HasTile)
-            {
-                return;
-            }
-            if (inputLayer.Cell(x, y + 1).TileType == 1 || inputLayer._settings.DecorationRules.ConvertibleMoss[inputLayer.Cell(x, y + 1).TileType] || inputLayer.Cell(x, y - 1).TileType == 117 || inputLayer.Cell(x, y - 1).TileType == 25 || inputLayer.Cell(x, y - 1).TileType == 203)
-            {
-                if (preferSmall)
-                {
-                    int num14 = 54 + variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num14;
-                    inputLayer.Cell(x, y, true).FrameY = 90;
-                }
-                else
-                {
-                    int num15 = 54 + variation * 18;
-                    inputLayer.Cell(x, y - 1, true).TileType = num;
-                    inputLayer.Cell(x, y - 1, true).HasTile = true;
-                    inputLayer.Cell(x, y - 1, true).FrameX = (short)num15;
-                    inputLayer.Cell(x, y - 1, true).FrameY = 36;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num15;
-                    inputLayer.Cell(x, y, true).FrameY = 54;
-                }
-            }
-            if (inputLayer.Cell(x, y + 1).TileType == 225)
-            {
-                int num16 = 162 + variation * 18;
-                inputLayer.Cell(x, y, true).TileType = num;
-                inputLayer.Cell(x, y, true).HasTile = true;
-                inputLayer.Cell(x, y, true).FrameX = (short)num16;
-                inputLayer.Cell(x, y, true).FrameY = 90;
-            }
-            if (inputLayer.Cell(x, y + 1).TileType == 396 || inputLayer.Cell(x, y + 1).TileType == 397)
-            {
-                if (preferSmall)
-                {
-                    int num17 = 378 + variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num17;
-                    inputLayer.Cell(x, y, true).FrameY = 90;
-                }
-                else
-                {
-                    int num18 = 378 + variation * 18;
-                    inputLayer.Cell(x, y - 1, true).TileType = num;
-                    inputLayer.Cell(x, y - 1, true).HasTile = true;
-                    inputLayer.Cell(x, y - 1, true).FrameX = (short)num18;
-                    inputLayer.Cell(x, y - 1, true).FrameY = 36;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num18;
-                    inputLayer.Cell(x, y, true).FrameY = 54;
-                }
-            }
-            if (inputLayer.Cell(x, y + 1).TileType == 368)
-            {
-                if (preferSmall)
-                {
-                    int num19 = 432 + variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num19;
-                    inputLayer.Cell(x, y, true).FrameY = 90;
-                }
-                else
-                {
-                    int num20 = 432 + variation * 18;
-                    inputLayer.Cell(x, y - 1, true).TileType = num;
-                    inputLayer.Cell(x, y - 1, true).HasTile = true;
-                    inputLayer.Cell(x, y - 1, true).FrameX = (short)num20;
-                    inputLayer.Cell(x, y - 1, true).FrameY = 36;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num20;
-                    inputLayer.Cell(x, y, true).FrameY = 54;
-                }
-            }
-            if (inputLayer.Cell(x, y + 1).TileType == 367)
-            {
-                if (preferSmall)
-                {
-                    int num21 = 486 + variation * 18;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num21;
-                    inputLayer.Cell(x, y, true).FrameY = 90;
-                }
-                else
-                {
-                    int num22 = 486 + variation * 18;
-                    inputLayer.Cell(x, y - 1, true).TileType = num;
-                    inputLayer.Cell(x, y - 1, true).HasTile = true;
-                    inputLayer.Cell(x, y - 1, true).FrameX = (short)num22;
-                    inputLayer.Cell(x, y - 1, true).FrameY = 36;
-                    inputLayer.Cell(x, y, true).TileType = num;
-                    inputLayer.Cell(x, y, true).HasTile = true;
-                    inputLayer.Cell(x, y, true).FrameX = (short)num22;
-                    inputLayer.Cell(x, y, true).FrameY = 54;
-                }
+                bool small = !spiders && (support == 225 || preferSmall);
+                inputLayer.WriteStoneDecoration(new(x, y), (style + Math.Clamp(variation, 0, 2) * 18, ceiling, small));
             }
         }
     }

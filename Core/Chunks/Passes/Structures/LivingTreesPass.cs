@@ -223,7 +223,7 @@ public sealed class LivingTreesPass : StructurePass
 					int trunkHeight = tree.Patch ? shape.HashRange(ground, TreeSalt, 32, 65) : shape.HashRange(ground, TreeSalt, 54, 92);
 					int treeTop = ground - CrownHeight;
 					if (treeTop >= ownerBottom) return;
-					// 母本在缩窄伴生树之前保存 W，根长和通道加宽仍取这个跨度。
+					// 母本在缩窄伴生树之前保存，根长和通道加宽仍取这个跨度。
 					bool wide = shape.HashRange(ground, TreeSalt + 9, 0, 5) == 0;
 					bool extraLeft = wide && shape.HashBool(ground, TreeSalt + 10);
 					int trunkLeft = tree.Patch ? shape.HashRange(ground, TreeSalt + 1, 1, 3) : extraLeft ? 3 : 2;
@@ -277,9 +277,10 @@ public sealed class LivingTreesPass : StructurePass
 						int y = firstRow + row;
 						int margin = y > ground && !wide ? 2 : 1;
 						int center = x + offset + (trunkRight < trunkLeft ? -1 : 0);
-						for (int col = x + offset - trunkLeft - margin; col <= x + offset + trunkRight + margin; col++)
+						int left = x + offset - trunkLeft - margin, right = x + offset + trunkRight + margin;
+						for (int col = left; col <= right; col++)
 						{
-							bool entrance = y <= ground && y > ground - 4 && col >= x - trunkLeft && col <= x + trunkRight;
+							bool entrance = y <= ground && y > ground - 4 && col > left && col < right;
 							if (entrance) Stamp((col, y), TreeTile.Air);
 							else if (Math.Abs(col - center) > 1) Stamp((col, y), TreeTile.Wood);
 							else if (y > ground - 4) Stamp((col, y), platform ? TreeTile.Platform : TreeTile.Air);
@@ -348,7 +349,7 @@ public sealed class LivingTreesPass : StructurePass
 							open = tile.WallType != 0 || Solid(tile) || result.Roots.Contains((col, y));
 						}
 
-						// 从 j-6 先推进再绘制。400..699 是步数预算，检查洞腔使用转向后的树干范围。
+						// 从j-6先推进再绘制。400..699是步数预算，检查洞腔使用转向后的树干范围。
 						int budget = shape.HashRange(ground, TreeSalt + 2, 400, 700);
 						int shift = 0;
 						bool inDungeon = false, platform = false, roomAttempted = tree.Patch;
@@ -429,7 +430,7 @@ public sealed class LivingTreesPass : StructurePass
 
 						TileSnapshot Read(int offset, int y)
 						{
-							// 只解码根和通道命中的洞穴来源。跨区也读相同的列，不能让足迹枚举物化邻区的整条 Pass 链。
+							// 只解码根和通道命中的洞穴来源。跨区也读相同的列，不能让足迹枚举物化邻区的整条Pass链。
 							long global = checked(tree.X + offset);
 							ChunkCoord key = geometry.GetChunkCoord(global, y);
 							int local = ChunkGeometry.FloorMod(global, settings.Width);
@@ -546,7 +547,8 @@ public sealed class LivingTreesPass : StructurePass
 						if (material != TreeTile.Leaf)
 						{
 							tile.LiquidAmount = 0;
-							if (material != TreeTile.Root && point.Y >= ground - 3) tile.WallType = WallID.LivingWoodUnsafe;
+							// 地表只由通道入口的挖空操作铺墙，树干和两侧木柱保留原墙。
+							if (material == TreeTile.Air || material != TreeTile.Root && point.Y > ground) tile.WallType = WallID.LivingWoodUnsafe;
 						}
 						if (material is TreeTile.Wood or TreeTile.Root) tile.TileType = TileID.LivingWood;
 						else if (material == TreeTile.Leaf) tile.TileType = TileID.LeafBlock;

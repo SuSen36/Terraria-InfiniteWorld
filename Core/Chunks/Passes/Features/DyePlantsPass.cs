@@ -83,7 +83,7 @@ public sealed class DyePlantsPass : ChunkGenPass
             return;
         }
         int radius = NearbyRadius;
-        // Remix 的两次尝试之间可能刷帧，始终引用当前格。
+        // Remix的两次尝试之间可能刷帧，始终引用当前格。
         ref readonly TileSnapshot above = ref layer.Cell(i, j - 1);
         if ((j < surface || layer._settings.Remix) && (!above.HasTile || IsPlantLike(above.TileType)))
         {
@@ -189,7 +189,7 @@ public sealed class DyePlantsPass : ChunkGenPass
         {
             if (layer.PreparePlantPlacement((i, y), DyePlantTile))
             {
-                // 只有放置锚点能新增 227，刷帧可移除植物或改变样式。
+                // 只有放置锚点能新增227，刷帧可移除植物或改变样式。
                 PlaceDye(layer, i, y, style);
                 if (layer.Cell(i, y).TileType == DyePlantTile && layer.Region._latePassIndex?.PlantRows is { } plants)
                     (plants[i] ??= new ulong[(layer._settings.Height + 63) >> 6])[y >> 6] |= 1UL << (y & 63);
@@ -279,7 +279,7 @@ public sealed class DyePlantsPass : ChunkGenPass
                 int limit = Math.Min(end, y + layer.Geometry.Height - layer._rowIndex[y].Cell);
                 // 未观察的列段仍须按原顺序读入。跨块的最后一格必须同时有下方支撑的记录。
                 ChunkCoord owner = layer.Geometry.GetChunkCoord(x, y);
-                // Owners 只说明早期材料已登记，草药裁片可能尚未投影。
+                // Owners只说明早期材料已登记，草药裁片可能尚未投影。
                 bool indexed = herbs != null && !source.NeedsInput(owner) && late!.Owners.Contains(owner) &&
                     late.Owners.Contains(layer.Geometry.GetChunkCoord(x, limit));
                 int start = y;

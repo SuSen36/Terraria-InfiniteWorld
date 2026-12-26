@@ -82,7 +82,7 @@ internal static class LateDecoration
     }
 }
 
-// 在前序 owner 写入图格时更新；同一坐标的后写覆盖先写。区域发布后只读。
+// 在前序owner写入图格时更新；同一坐标的后写覆盖先写。区域发布后只读。
 internal sealed class LateDecorationCandidates
 {
     private const int PageWidth = ChunkGeometry.DefaultWidth;
@@ -112,7 +112,7 @@ internal sealed class LateDecorationCandidates
             throw new InvalidOperationException("Decoration pages cannot change their global origin.");
         if (!_originBound)
         {
-            // 早期观察只收到区内 owner；首次绑定后，所有页键保持全球 chunk 坐标。
+            // 早期观察只收到区内owner；首次绑定后，所有页键保持全球chunk坐标。
             if (firstPage != 0 && _pages.Count != 0)
             {
                 KeyValuePair<long, Page>[] existing = _pages.ToArray();
@@ -165,7 +165,6 @@ internal sealed class LateDecorationCandidates
         internal readonly ulong[] Settlement = new ulong[(height+63)/64];
         internal readonly ulong[] Materials = new ulong[(surface+64)/64];
         internal readonly ulong[] Active = new ulong[(surface+64)/64];
-        internal readonly ulong[] DirtWall = new ulong[(surface+64)/64];
         internal readonly ulong[] AirWall = new ulong[(surface+64)/64];
     }
 
@@ -183,13 +182,42 @@ internal sealed class LateDecorationCandidates
     {
         int x = start.X, y = start.Top, end = y + tiles.Length;
         // 颠倒世界还要按原序查询矿物、苔藓和墙。越界时保留逐格校验的失败位置。
-        int split = _remix || (uint)x >= (uint)_width || y < 0 || end > _height
-            ? end : Math.Min(end, _surface + 1);
-        for (; y < split; y++) Observe(x, y, in tiles[y - start.Top]);
+        if (_remix || (uint)x >= (uint)_width || y < 0 || end > _height)
+            for (; y < end; y++) Observe(x, y, in tiles[y - start.Top]);
 
-        // 地表以下只有丛林草和结算两组。首读前可能已有清墙记录，只覆盖本列属于该 owner 的位。
+        // 首读前可能已有清墙记录，只覆盖本列属于该owner的位。地表五个位面共用一次页定位。
         Page page = _pages[checked(_firstPage + x / PageWidth)];
         int local = x % PageWidth;
+        int split = Math.Min(end, _surface + 1);
+        while (y < split)
+        {
+            int word = y >> 6;
+            int stop = Math.Min(split, (word + 1) << 6);
+            ulong mask = (ulong.MaxValue << (y & 63)) & (ulong.MaxValue >> ((-stop) & 63));
+            ulong jungle = 0, settlement = 0, material = 0, active = 0, airWall = 0;
+            for (; y < stop; y++)
+            {
+                ref readonly TileSnapshot tile = ref tiles[y - start.Top];
+                ulong bit = 1UL << (y & 63);
+                if (tile.HasTile)
+                {
+                    active |= bit;
+                    if (tile.TileType is 0 or 1 or 40 or 60 || _rules.IsOre(tile.TileType)) material |= bit;
+                    if (tile.TileType == TileID.JungleGrass && (y < _surface - 1 || y < _height - 350)) jungle |= bit;
+                    if (tile.TileType == TileID.Sand && y < _surface) settlement |= bit;
+                }
+                else if (tile.WallType != 0) airWall |= bit;
+                if (tile.WallType is 187 or 216 || tile.Slope != 0 || tile.HalfBlock) settlement |= bit;
+            }
+            Column? column = page.Columns[local];
+            if (column == null && (active | airWall | settlement) == 0) continue;
+            column ??= page.Columns[local] = new Column(_height, _surface);
+            column.Jungle[word] = (column.Jungle[word] & ~mask) | jungle;
+            column.Settlement[word] = (column.Settlement[word] & ~mask) | settlement;
+            column.Materials[word] = (column.Materials[word] & ~mask) | material;
+            column.Active[word] = (column.Active[word] & ~mask) | active;
+            column.AirWall[word] = (column.AirWall[word] & ~mask) | airWall;
+        }
         while (y < end)
         {
             int word = y >> 6;
@@ -250,23 +278,8 @@ internal sealed class LateDecorationCandidates
             bool material = tile.HasTile && (tile.TileType is 0 or 1 or 40 or 60 || _rules.IsOre(tile.TileType));
             column.Materials[word]=(column.Materials[word]&~bit)|(material?bit:0);
             column.Active[word]=(column.Active[word]&~bit)|(tile.HasTile?bit:0);
-            column.DirtWall[word]=(column.DirtWall[word]&~bit)|(tile.WallType==WallID.DirtUnsafe?bit:0);
             column.AirWall[word]=(column.AirWall[word]&~bit)|(!tile.HasTile && tile.WallType!=0?bit:0);
         }
-    }
-
-    // 已登记的地表墙只在本阶段入口读取。判定起点时不借用后续阶段的可写块。
-    internal bool? IsDirtWall(int x, int y)
-    {
-        bool? dirt = null;
-        if (y <= _surface && _pages.TryGetValue(checked(_firstPage + x / PageWidth), out Page? page) &&
-            page.ObservedRows.Contains(y / ChunkGeometry.DefaultHeight))
-        {
-            Column? column = page.Columns[x % PageWidth];
-            ulong bit = 1UL << (y & 63);
-            dirt = column != null && (column.DirtWall[y >> 6] & bit) != 0;
-        }
-        return dirt;
     }
 
     internal int? FirstSurfaceObstacle(int x, (int Start, int End) band)
@@ -318,8 +331,8 @@ internal sealed class LateDecorationCandidates
         return result;
     }
 
-    // 延迟试画的前序洞墙仍可还原半砖。只让早于 Quick Cleanup 的增量更新此位图，
-    // 每带在真实读取时按列取字，不复制整区，也不接纳清理自身或后续 Pots 的新候选。
+    // 延迟试画的前序洞墙仍可还原半砖。只让早于Quick Cleanup的增量更新此位图，
+    // 每带在真实读取时按列取字，不复制整区，也不接纳清理自身或后续Pots的新候选。
     internal IEnumerable<Point> CleanupBand((int Left, int Right) band)
     {
         for (int x = band.Left; x < band.Right; x++)

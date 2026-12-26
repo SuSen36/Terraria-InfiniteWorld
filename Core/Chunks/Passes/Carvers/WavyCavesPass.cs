@@ -125,7 +125,7 @@ public sealed class WavyCavesPass : ChunkGenPass
                 int oldHeight = height;
                 if (step < ramp) height = Math.Min(maximum, height + growth);
                 else if (step >= steps - ramp) height = Math.Max(minimum, height - growth);
-                // 母本先整数除以四，再对带偏移的 Y 向零截断。
+                // 母本先整数除以四，再对带偏移的Y向零截断。
                 int first = (int)(y - (oldHeight + height) / 4);
                 int end = Math.Min(first + height, settings.Height - WaveWorldMargin);
                 int top = Math.Max(first, WaveWorldMargin);
@@ -290,7 +290,7 @@ public sealed class WavyCavesPass : ChunkGenPass
         }
     }
 
-    // KillTile 只给已挖空的中心传 resetFrame，前缀内实心邻格沿用变体 0。
+    // KillTile只给已挖空的中心传resetFrame，前缀内实心邻格沿用变体0。
     internal static (short X, short Y, Edge Merged) WaveFrame(int up, int down, int left, int right,
         int upLeft, int upRight, int downLeft, int downRight)
     {

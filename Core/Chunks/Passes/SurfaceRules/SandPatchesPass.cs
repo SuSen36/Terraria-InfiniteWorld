@@ -22,7 +22,7 @@ public sealed class SandPatchesPass : ChunkGenPass
     public override void Apply(ChunkGenContext ctx)
     {
         int start = ctx.RegionStartX;
-        // 母本 Ocean Sand 先于洞穴。直接写入和后续按页重建共用同一份海沙列段。
+        // 母本Ocean Sand先于洞穴。直接写入和后续按页重建共用同一份海沙列段。
         if (ctx.Region._ocean.Value.Owners.TryGetValue(ctx.RegionOwner, out OceanSandPlan.OceanOwner? ocean))
         {
             TileSnapshot[] tiles = ctx.Chunk.GenerationTiles;
@@ -37,7 +37,7 @@ public sealed class SandPatchesPass : ChunkGenPass
             int x = column - start;
             int y = ctx.LocalY(row);
             TileSnapshot tile = ctx.Chunk[x, y];
-            // addTile=false 也会修改空气格的底层类型。
+            // addTile=false也会修改空气格的底层类型。
             tile.TileType = TileID.Sand;
             ctx.Chunk[x, y] = tile;
         }
@@ -57,7 +57,7 @@ public sealed class SandPatchesPass : ChunkGenPass
         private readonly Column?[] _columns;
         protected override (int Radius, int Id, int Salt) Domain { get; }
 
-        // GenerateSource 在来源锁内同步调用 Record。发布后只读取各步独立的随机快照。
+        // GenerateSource在来源锁内同步调用Record。发布后只读取各步独立的随机快照。
         private RegionalTileRunner.TrajectoryRandom _random = null!;
         private int _offset;
         private (int Start, int End) _owned;
@@ -66,7 +66,7 @@ public sealed class SandPatchesPass : ChunkGenPass
         internal SandPatchPlan(RegionalTerrain region) : base(region)
         {
             TerrainRegionSettings settings = region.Settings;
-            // 大笔刷的额外推进也扣步数。三次推进的最大总位移为 1 + 1 + 1.5，醉酒另有每步至多5格的偏移。
+            // 大笔刷的额外推进也扣步数。三次推进的最大总位移为1 + 1 + 1.5，醉酒另有每步至多5格的偏移。
             int reach = settings.Drunk ? (int)(MaxSteps * 1.8) * 6 + (int)Math.Ceiling(MaxStrength * 0.9)
                 : settings.Remix ? MaxSteps + (int)Math.Ceiling(MaxStrength * 0.75)
                 : settings.Good ? (int)Math.Ceiling((MaxSteps + 2) * 1.5 + MaxStrength * 1.1)
@@ -136,7 +136,7 @@ public sealed class SandPatchesPass : ChunkGenPass
                         pending += height;
                         continue;
                     }
-                    // Start 是该步独立的随机快照，末尾已覆盖的列无需恢复或推进游标。
+                    // Start是该步独立的随机快照，末尾已覆盖的列无需恢复或推进游标。
                     cursor ??= Start.Copy();
                     if (pending != 0)
                     {

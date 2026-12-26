@@ -51,7 +51,8 @@ public sealed class UnderworldPass : BiomePass
             else
             {
                 TerrainRegionSettings settings = input.Region.Settings;
-                Random random = input.Random;
+                // 灰烬柱跳过重复覆盖时仍须推进同一条有种子序列，后续矿脉和堡垒继续使用该游标。
+                Random random = input.Random = new RegionalTileRunner.TrajectoryRandom(input.Region._regionSeed);
                 int width = settings.Width, height = settings.Height;
                 CoordinateNoise roofNoise = new(settings.Seed ^ RoofSalt);
                 CoordinateNoise floorNoise = new(settings.Seed ^ FloorSalt);
@@ -126,7 +127,7 @@ public sealed class UnderworldPass : BiomePass
                         }
                     }
                 }
-                // 轨迹状态只存在于 Run 内，按写入规则复用本轮的回调和随机源。
+                // 轨迹状态只存在于Run内，按写入规则复用本轮的回调和随机源。
                 RegionalTileRunner pillars = input.CreateUnderworldRunner((TileID.Ash, true, true));
                 RegionalTileRunner branches = input.CreateUnderworldRunner((TileID.Ash, true, false));
                 RegionalTileRunner caves = input.CreateUnderworldRunner((-2, false, false), x => lavaLevels[x]);
@@ -773,7 +774,7 @@ public sealed class UnderworldPass : BiomePass
     {
         (int x, int y) = anchor;
         ref TileSnapshot target = ref inputLayer.Cell(x, y);
-        // HellFort 的四处调用均已清空锚点；PlaceTile 在选择门的朝向前重置该格。
+        // HellFort的四处调用均已清空锚点；PlaceTile在选择门的朝向前重置该格。
         if (!target.HasTile && TileID.Sets.ResetsHalfBrickPlacementAttempt[TileID.ClosedDoor] &&
             (target.HalfBlock || target.FrameX != 0 || target.FrameY != 0))
         {
@@ -783,14 +784,14 @@ public sealed class UnderworldPass : BiomePass
         }
 
         bool extendsUp = !inputLayer.Cell(x, y - 1).HasTile && !inputLayer.Cell(x, y - 2).HasTile &&
-            inputLayer.Cell(x, y - 3).HasTile && HellPlatformSolid(inputLayer.Cell(x, y - 3).TileType);
+            inputLayer.Cell(x, y - 3).HasTile && HellPlatformSolid(inputLayer, inputLayer.Cell(x, y - 3).TileType);
         if (!target.HasTile && (extendsUp || (!inputLayer.Cell(x, y + 1).HasTile && !inputLayer.Cell(x, y + 2).HasTile &&
-            inputLayer.Cell(x, y + 3).HasTile && HellPlatformSolid(inputLayer.Cell(x, y + 3).TileType))))
+            inputLayer.Cell(x, y + 3).HasTile && HellPlatformSolid(inputLayer, inputLayer.Cell(x, y + 3).TileType))))
         {
-            // PlaceTile 优先尝试向上；进入 PlaceDoor 后即使支撑检查失败，也不再尝试向下。
+            // PlaceTile优先尝试向上；进入PlaceDoor后即使支撑检查失败，也不再尝试向下。
             int top = extendsUp ? y - 2 : y;
             TileSnapshot ceiling = inputLayer.Cell(x, top - 1);
-            if (ceiling.HasTile && !ceiling.Inactive && HellPlatformSolid(ceiling.TileType) && inputLayer.SolidCell(x, top + 3))
+            if (ceiling.HasTile && !ceiling.Inactive && HellPlatformSolid(inputLayer, ceiling.TileType) && inputLayer.SolidCell(x, top + 3))
             {
                 int baseX = 54 * (style / 36), baseY = 54 * (style % 36);
                 for (int row = 0; row < 3; row++)
@@ -811,7 +812,7 @@ public sealed class UnderworldPass : BiomePass
         }
     }
 
-    // HellFort 的 array5 已完成裁剪，矩形包含四周的堡砖。
+    // HellFort的array5已完成裁剪，矩形包含四周的堡砖。
     private static void RegisterHellFortRoom(PassLayer inputLayer, Rectangle room)
     {
         inputLayer._hellFortRooms ??= new();
@@ -1128,7 +1129,10 @@ public sealed class UnderworldPass : BiomePass
 
     private static bool HellTorchSolid(ushort type) => SolidGenerationMaterial(type) && type is not (10 or 232 or 387 or 388);
 
-    private static bool HellPlatformSolid(ushort type) => SolidGenerationMaterial(type) || TileID.Sets.Platforms[type];
+    // 地牢复用门与平台放置器，MakeDungeon临时关闭了本色裂砖的实心性。
+    private static bool HellPlatformSolid(RegionalTileField input, ushort type) =>
+        !(input is PassLayer { _crackedType: > 0 } layer && type == layer._crackedType) &&
+        (SolidGenerationMaterial(type) || TileID.Sets.Platforms[type]);
 
     internal static void FrameHellSquare(PassLayer inputLayer, int x, int y)
     {
@@ -1182,7 +1186,7 @@ public sealed class UnderworldPass : BiomePass
         });
     }
 
-    // FrameMaterial 会递归访问相邻装饰。每一层都重新分派，避免将家具的图集帧当作地形帧重算。
+    // FrameMaterial会递归访问相邻装饰。每一层都重新分派，避免将家具的图集帧当作地形帧重算。
     internal static void FrameHellNeighbor(RegionalTileField input, int x, int y, int depth, bool reset = false, bool underworld = false)
     {
         if (x <= 5 || y <= 5 || x >= input._settings.Width - 5 || y >= input._settings.Height - 5) return;
@@ -1263,7 +1267,7 @@ public sealed class UnderworldPass : BiomePass
         };
         if (tile.FrameX != fx) input.Cell(x, y, true).FrameX = (short)fx;
 
-        int Neighbor(TileSnapshot other) => !other.HasTile || !HellPlatformSolid(other.TileType) ||
+        int Neighbor(TileSnapshot other) => !other.HasTile || !HellPlatformSolid(input, other.TileType) ||
             input is PassLayer { FramingCaveHouses: true } field && field.NonSolidAtCaveStage(other.TileType) ? -1 :
             TileID.Sets.Platforms[other.TileType] ? (tile.HalfBlock == other.HalfBlock ? 1 : -1) : tile.HalfBlock ? -1 : 0;
     }
@@ -1294,7 +1298,7 @@ public sealed class UnderworldPass : BiomePass
             if (merged >= 0 && TileID.Sets.HellSpecial[material] && TileID.Sets.Ash[merged]) merged = -2;
             if (material == TileID.AshGrass)
             {
-                // MaterialFraming.SelectFrame 的草皮图集使用草和底土两种邻接身份。
+                // MaterialFraming.SelectFrame的草皮图集使用草和底土两种邻接身份。
                 merged = merged == material ? TileID.Grass : merged == TileID.Ash ? TileID.Dirt :
                     merged >= 0 && JungleTileRules.IsJunglePassBlock((ushort)merged) ? int.MaxValue : -1;
             }
@@ -1310,7 +1314,7 @@ public sealed class UnderworldPass : BiomePass
                 if (i < 4)
                 {
                     Point step = MaterialFraming.Neighbors[i];
-                    // 合并探测仍是完整 TileFrame；邻块变帧会继续传播并登记沿途液体。
+                    // 合并探测仍是完整TileFrame；邻块变帧会继续传播并登记沿途液体。
                     FrameHellNeighbor(input, x + step.X, y + step.Y, input._reframeDepth, underworld: true);
                     if ((input._mergeEdges & MaterialFraming.Opposite[i]) == 0) continue;
                 }
@@ -1328,7 +1332,7 @@ public sealed class UnderworldPass : BiomePass
         }
         return input._mergeEdges = edges;
 
-        // Initialize_TileAndNPCData 的 tileBrick 成员，母本先将这些邻块折成当前砖种再选帧。
+        // Initialize_TileAndNPCData的tileBrick成员，母本先将这些邻块折成当前砖种再选帧。
         static bool Brick(int id) => id is 1 or 2 or 23 or 25 or 30 or (>= 37 and <= 39) or 41 or (>= 43 and <= 47) or
             53 or 54 or 57 or 59 or 60 or 70 or 75 or 76 or 109 or 112 or (>= 116 and <= 122) or 140 or 147 or 148 or
             (>= 150 and <= 164) or (>= 175 and <= 177) or (>= 179 and <= 183) or 188 or 190 or 191 or (>= 193 and <= 195) or
@@ -1493,7 +1497,7 @@ public sealed class UnderworldPass : BiomePass
                 TileSnapshot trunk = input.Cell(col + (fx == 22 ? -1 : 1), row);
                 if (!support.HasTile || support.TileType != TileID.AshGrass || !trunk.HasTile || trunk.TileType != TileID.TreeAsh)
                 {
-                    // KillTile 对灰烬树的十个碎屑分别抽取两次生成随机数。
+                    // KillTile对灰烬树的十个碎屑分别抽取两次生成随机数。
                     for (int dust = 0; dust < 10; dust++)
                     {
                         random.Next(10);
@@ -1522,7 +1526,7 @@ public sealed class UnderworldPass : BiomePass
                     (true, false, true) => (0, RootY),
                     _ => (0, 0)
                 };
-                // RangeFrame 使用保存的帧号，和生成时另抽的图集变体无关。
+                // RangeFrame使用保存的帧号，和生成时另抽的图集变体无关。
                 int frameY = baseY + FrameStep * segment.TileFrameNumber;
                 if (fx != frameX || fy != frameY)
                 {

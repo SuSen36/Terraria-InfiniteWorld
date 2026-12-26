@@ -13,7 +13,7 @@ public sealed partial class InfiniteWorldMapSystem
 	private bool _leftPressForControls;
 	private bool _fullscreenClickActive;
 
-	// 只在 DrawMap 的交互区段投放点击；不改原版拖拽读取的持续按住状态，也不改释放锁存。
+	// 只在DrawMap的交互区段投放点击；不改原版拖拽读取的持续按住状态，也不改释放锁存。
 	private struct MapClickButton
 	{
 		internal bool Pending;

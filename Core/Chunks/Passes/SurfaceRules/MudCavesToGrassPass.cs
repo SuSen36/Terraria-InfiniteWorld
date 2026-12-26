@@ -390,7 +390,7 @@ public sealed class MudCavesToGrassPass : ChunkGenPass
         return exposed;
     }
 
-    // 页位按 X、Y 排列。只有本地四连通分量不足20格时，邻页才能改变是否清除。
+    // 页位按X、Y排列。只有本地四连通分量不足20格时，邻页才能改变是否清除。
     private static int ClumpPages(byte[] cells, (int X, int Y, int Width, int Height, int WorldWidth, int WorldHeight) page)
     {
         const int center = 4;
@@ -467,7 +467,7 @@ public sealed class MudCavesToGrassPass : ChunkGenPass
         {
             for (int cell = column, end = column + endY - startY; cell < end; cell++)
             {
-                // 邻块的 CachedClear 不参与本次连通性判断。
+                // 邻块的CachedClear不参与本次连通性判断。
                 if ((input.Cells[cell] & (SolidCell | VisitedCell | LargeCell | ClearedCell)) != SolidCell) continue;
                 if ((input.Cells[cell + 1] & SolidCell) != 0) continue;
 

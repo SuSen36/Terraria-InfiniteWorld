@@ -14,8 +14,8 @@ public sealed class BiomeStream
 	private readonly ClimateNoise _climate;
 
 	/// <summary>
-	/// 候选地表群系列表。气候参数最近点查询会从这些 biome 中选择。
-	/// Evil 条目在运行时解析为 Corruption 或 Crimson。
+	/// 候选地表群系列表。气候参数最近点查询会从这些biome中选择。
+	/// 共存时两种邪恶共享入选范围，按全局气候段等概率分配。
 	/// </summary>
 	private static readonly BiomeType[] SurfaceBiomeCandidates = {
 		BiomeType.Forest,
@@ -23,12 +23,13 @@ public sealed class BiomeStream
 		BiomeType.Jungle,
 		BiomeType.Desert,
 		BiomeType.Corruption,
+		BiomeType.Crimson,
 	};
 
-	/// <summary>大陆性阈值：低于此值 → Ocean/Beach 区域。</summary>
+	/// <summary>大陆性阈值：低于此值 → Ocean/Beach区域。</summary>
 	private const double OceanContinentalnessThreshold = 0.15;
 
-	/// <summary>大陆性阈值：低于此值 → Beach 过渡带。</summary>
+	/// <summary>大陆性阈值：低于此值 → Beach过渡带。</summary>
 	private const double BeachContinentalnessThreshold = 0.25;
 
 	internal TerrainProfile? SnowTerrain { get; set; }
@@ -51,19 +52,18 @@ public sealed class BiomeStream
 		_climate = new ClimateNoise(seed);
 	}
 
-	/// <summary>获取全局 X 坐标的群系类型。</summary>
+	/// <summary>获取全局X坐标的群系类型。</summary>
 	public BiomeType GetBiome(long globalX) => FindSegment(globalX).Type;
 
-	/// <summary>获取指定 X 处的气候参数。</summary>
 	public (double temp, double humid, double cont) GetClimate(long globalX) => _climate.GetAll(globalX);
 
-	/// <summary>获取全局 X 坐标所属的群系段。</summary>
+	/// <summary>获取全局X坐标所属的群系段。</summary>
 	public BiomeSegment GetSegment(long globalX) => FindSegment(globalX);
 
 	/// <summary>
-	/// 地形参数混合信息：左右 biome 和混合系数。
-	/// t = 0 表示完全在左侧 biome，t = 1 表示完全在右侧 biome。
-	/// 在过渡带内 t 从 0 线性过渡到 1。
+	/// 地形参数混合信息：左右biome和混合系数。
+	/// t = 0表示完全在左侧biome，t = 1表示完全在右侧biome。
+	/// 在过渡带内t从0线性过渡到1。
 	/// </summary>
 	public readonly struct ParamsBlend
 	{
@@ -80,8 +80,8 @@ public sealed class BiomeStream
 	}
 
 	/// <summary>
-	/// 靠近左边界时向左 biome 偏，靠近右边界时向右 biome 偏，段中间返回当前 biome。
-	/// blendWidth 是过渡带的半宽（单侧宽度）。
+	/// 靠近左边界时向左biome偏，靠近右边界时向右biome偏，段中间返回当前biome。
+	/// blendWidth是过渡带的半宽（单侧宽度）。
 	/// </summary>
 	public ParamsBlend GetTerrainParamsBlend(long globalX, int blendWidth)
 	{
@@ -91,7 +91,7 @@ public sealed class BiomeStream
 
 		if (distToLeft >= blendWidth && distToRight >= blendWidth)
 		{
-			// 段内部，完全使用当前 biome 参数
+			// 段内部，完全使用当前biome参数
 			return new ParamsBlend(current.Type, current.Type, 0.0);
 		}
 
@@ -118,9 +118,9 @@ public sealed class BiomeStream
 	/// 边界不再是直线，而是基于种子确定性扰动的不规则曲线。
 	///
 	/// 算法：
-	///   1. 找到 globalX 所在的 biome 段及其左右邻居
+	///   1. 找到globalX所在的biome段及其左右邻居
 	///   2. 基于 (globalX, depthLayer) 所在的扰动网格单元，计算四个角点的偏移位置
-	///   3. 选择距离最近的角点，并返回该角点所属的 biome
+	///   3. 选择距离最近的角点，并返回该角点所属的biome
 	///
 	/// 所有查询必须通过此入口以保证一致性。
 	/// </summary>
@@ -141,7 +141,7 @@ public sealed class BiomeStream
 		int depthLayer = GetDepthLayer(depthFromSurface);
 		BiomeSegment current = FindClimateSegment(globalX, SnowTerrain?.PublishedLevels == null);
 
-		// 远离边界时直接返回当前段 biome
+		// 远离边界时直接返回当前段biome
 		long distToLeft = globalX - current.StartX;
 		long distToRight = current.StartX + current.Width - globalX - 1;
 		long fuzzRadius = FuzzRadiusByLayer(depthLayer);
@@ -185,7 +185,7 @@ public sealed class BiomeStream
 
 	/// <summary>
 	/// 边界附近的四角落最近点扰动查询。
-	/// 以边界为中心，左右各 fuzzRadius 范围作为过渡单元。
+	/// 以边界为中心，左右各fuzzRadius范围作为过渡单元。
 	/// 单元的四个角点各有一个随机偏移，查询点距离哪个角点近就属于该侧。
 	/// </summary>
 	private BiomeType GetBiomeNearBoundary(long globalX, int depthLayer, BiomeSegment current, long fuzzRadius)
@@ -209,12 +209,12 @@ public sealed class BiomeStream
 		}
 
 		// 单元坐标：单元左边界 = boundaryX - fuzzRadius
-		// 单元宽度 = 2 * fuzzRadius，单元高度 = 层高（虚拟 80）
+		// 单元宽度 = 2 * fuzzRadius，单元高度 = 层高（虚拟80）
 		double unitLeft = -fuzzRadius;
 		double unitBottom = depthLayer * 80.0;
 		double unitTop = (depthLayer + 1) * 80.0;
 
-		// 查询点的 Y 虚拟坐标：用 globalX 和 depthLayer 哈希出层内位置
+		// 查询点的Y虚拟坐标：用globalX和depthLayer哈希出层内位置
 		double queryX = globalX - boundaryX;
 		double queryY = unitBottom + (Hash(globalX ^ ((long)depthLayer << 16), 800) & 0xFFFF) / 65535.0 * 80.0;
 
@@ -254,7 +254,7 @@ public sealed class BiomeStream
 
 	/// <summary>
 	/// 生成 [-maxOffset, maxOffset] 范围内的确定性随机偏移。
-	/// maxOffset 取 fuzzRadius 的一半，避免偏移过大导致边界翻转。
+	/// maxOffset取fuzzRadius的一半，避免偏移过大导致边界翻转。
 	/// </summary>
 	private double FuzzOffset(long seedX, int seedY, int salt)
 	{
@@ -264,7 +264,7 @@ public sealed class BiomeStream
 	}
 
 	/// <summary>
-	/// Granite/Marble 作为地下嵌入群系，不影响地表群系流。
+	/// Granite/Marble作为地下嵌入群系，不影响地表群系流。
 	/// </summary>
 	public BiomeType GetUndergroundSubBiome(long globalX, int depthFromSurface)
 	{
@@ -344,7 +344,7 @@ public sealed class BiomeStream
 
 	internal static (int Radius, int Water, int Side) OceanExtent(TerrainRegionSettings settings, long axis)
 	{
-		// 以 Reset 的一侧为母本。水面宽度受同一侧沙层限制，不按气候格截断。
+		// 以Reset的一侧为母本。水面宽度受同一侧沙层限制，不按气候格截断。
 		ChunkRandomState source = new(settings.Seed, axis);
 		int side = source.HashRange(0, OceanSideSalt, 0, 2);
 		int radius = side == 0 ? settings.LeftBeach : settings.Width - settings.RightBeach;
@@ -408,7 +408,7 @@ public sealed class BiomeStream
 		long left = unchecked(center - radius);
 		bool clear = center >= long.MinValue + radius && center <= long.MaxValue - radius &&
 		    !BiomeLayout.Intersects(settings, (left, 2 * radius, 0));
-		// 判斜带只取来源的包围区间；SnowPage 需要查询地表，不能反过来作为地形输入。
+		// 判斜带只取来源的包围区间；SnowPage需要查询地表，不能反过来作为地形输入。
 		int reach = 5 + 3 * settings.Height + radius;
 		long first = ChunkGeometry.FloorDiv((long)Int128.Max(long.MinValue, (Int128)center - reach), RegionWidth);
 		long last = ChunkGeometry.FloorDiv((long)Int128.Min(long.MaxValue, (Int128)center + reach), RegionWidth);
@@ -436,21 +436,27 @@ public sealed class BiomeStream
 		         IsSource(unchecked(start + RegionWidth), BiomeType.Ocean)) type = BiomeType.Forest;
 		else
 		{
-			bool crimson = settings.BothEvils || settings.Drunk ? settings.CrimsonLeft == (x < settings.Width / 2) : _crimson;
-			BiomeType evil = crimson ? BiomeType.Crimson : BiomeType.Corruption;
 			(double temp, double humid, double cont) = _climate.GetAll(center);
 			BiomeData forest = BiomeRegistry.Get(BiomeType.Forest);
 			BiomeData desert = BiomeRegistry.Get(BiomeType.Desert);
 			BiomeData red = BiomeRegistry.Get(BiomeType.Crimson);
 			BiomeData purple = BiomeRegistry.Get(BiomeType.Corruption);
-			// 干热草原到沙漠的中间点也可以承载沙丘。邪恶地貌的冷热两端共享选址，颜色由世界设置决定。
+			// 干热草原到沙漠的中间点也可以承载沙丘。
 			double dry = Distance(((forest.Temperature + desert.Temperature) / 2, (forest.Humidity + desert.Humidity) / 2, desert.Continentalness));
 			double temperate = Distance((forest.Temperature, forest.Humidity, forest.Continentalness));
 			double tainted = Math.Min(Distance((red.Temperature, red.Humidity, red.Continentalness)),
 				Distance((purple.Temperature, purple.Humidity, purple.Continentalness)));
 			// 凉湿和暖湿两端都允许邪恶群系，避免整条湿润带只有森林。
 			tainted = Math.Min(tainted, Distance((purple.Temperature, red.Humidity, purple.Continentalness)));
-			type = dry < Math.Min(temperate, tainted) ? BiomeType.Desert : tainted < temperate ? evil : BiomeType.Forest;
+			if (dry < Math.Min(temperate, tainted)) type = BiomeType.Desert;
+			else if (tainted < temperate)
+			{
+				bool crimson = settings.BothEvils ? settings.IsCrimsonAt(center)
+					: settings.Drunk ? settings.CrimsonLeft == (x < settings.Width / 2) : _crimson;
+				type = crimson ? BiomeType.Crimson : BiomeType.Corruption;
+			}
+			else type = BiomeType.Forest;
+
 			double Distance((double Temperature, double Humidity, double Continentalness) point)
 			{
 				double dt = temp - point.Temperature, dh = humid - point.Humidity, dc = (cont - point.Continentalness) * 0.5;
@@ -466,19 +472,16 @@ public sealed class BiomeStream
 		if (cont < OceanContinentalnessThreshold) return BiomeType.Ocean;
 		if (cont < BeachContinentalnessThreshold) return BiomeType.Beach;
 
-		bool crimson = _crimson;
-		if (SnowTerrain?.Regions is { BothEvils: true } regions)
-			crimson = regions.CrimsonLeft == (ChunkGeometry.FloorMod(centerX, regions.Width) < regions.Width / 2);
+		TerrainRegionSettings settings = SnowTerrain?.Regions;
+		bool both = settings?.BothEvils == true;
 		BiomeType best = BiomeType.Forest;
 		double bestDist = double.MaxValue;
 
 		foreach (BiomeType candidate in SurfaceBiomeCandidates)
 		{
-			if (candidate == BiomeType.Snow && (!includeSnow)) continue;
-			BiomeType resolved = candidate == BiomeType.Corruption
-				? (crimson ? BiomeType.Crimson : BiomeType.Corruption)
-				: candidate;
-			BiomeData data = BiomeRegistry.Get(resolved);
+			if (candidate == BiomeType.Snow && !includeSnow) continue;
+			if (!both && candidate == (_crimson ? BiomeType.Corruption : BiomeType.Crimson)) continue;
+			BiomeData data = BiomeRegistry.Get(candidate);
 
 			double dt = temp - data.Temperature;
 			double dh = humid - data.Humidity;
@@ -488,10 +491,12 @@ public sealed class BiomeStream
 			if (distSq < bestDist)
 			{
 				bestDist = distSq;
-				best = resolved;
+				best = candidate;
 			}
 		}
 
+		if (both && best is BiomeType.Crimson or BiomeType.Corruption)
+			best = settings.IsCrimsonAt(centerX) ? BiomeType.Crimson : BiomeType.Corruption;
 		return best;
 	}
 
@@ -518,7 +523,7 @@ public struct BiomeSegment
 	public BiomeType Type;
 	public long SegmentIndex;
 
-	// FindClimateSegment 为每个来源预留左岸、海面、右岸三个编号。
+	// FindClimateSegment为每个来源预留左岸、海面、右岸三个编号。
 	internal readonly long ClimateSource => ChunkGeometry.FloorDiv(SegmentIndex, 3);
 
 	public BiomeSegment(long startX, int width, BiomeType type, long segmentIndex)

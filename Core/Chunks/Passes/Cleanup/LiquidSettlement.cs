@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.NoiseTerrain;
@@ -51,7 +52,7 @@ internal static class LiquidSettlement
         else
         {
             inputLayer.IndexUnderworldLiquidSources();
-            // WaterCheck 也清理已经干涸的旧队列格。旧顺序在第一次 WaterCheck 时被丢弃。
+            // WaterCheck也清理已经干涸的旧队列格。旧顺序在第一次WaterCheck时被丢弃。
             if (inputLayer._settings.DontStarve)
                 foreach (IGrouping<ChunkCoord, (int X, int Y, bool Buffered, int Order)> group in inputLayer._region._waveEffects.Value.Water)
                     foreach ((int x, int y, _, _) in group) inputLayer.MarkUnderworldLiquid(x, y);
@@ -74,7 +75,7 @@ internal static class LiquidSettlement
             ref TileSnapshot tile = ref inputLayer.Cell(x, y);
             if (tile.LiquidAmount > 0 || tile.CheckingLiquid) inputLayer.IndexSettleColumn(x, y);
         }
-        // QuickWater 的帧更新已发出 AddWater；只有进入活动队列的格在入队时清除 SkipLiquid。
+        // QuickWater的帧更新已发出AddWater；只有进入活动队列的格在入队时清除SkipLiquid。
         foreach (List<(int X, int Y, int Order)> queue in inputLayer.Water.Values)
         {
             foreach ((int x, int y, int order) in queue)
@@ -207,6 +208,8 @@ internal static class LiquidSettlement
         int lastX = input._settings.Width - 1, pageHeight = input.Geometry.Height;
         // 每次探边只保留当前行水量。溢流重探会覆盖新区间，提交前该行不会再被修改。
         byte[] amounts = new byte[width * 2 + 1];
+        // 同一行的溢流只依赖本行和下一行。只复用已完整探明的出口，不缓存液量或跨页引用。
+        (int Column, int Exit, ushort Kind)[] spills = new (int, int, ushort)[height];
         ushort kind = 0;
         int stride = (width + 63) / 64;
         // 只转置一页湿格。按高度从下往上消费原始来源，新落点不再作为来源入队。
@@ -227,61 +230,74 @@ internal static class LiquidSettlement
             }
             if (pending == 0) continue;
             input.SelectEventColumn(start);
+            // 同一湿行段按原次序探测；仅在跨竖页时换页，溢流写入立即对后续支撑判定可见。
+            SmoothWorldPass.EventColumn page = default;
             while (pending != 0)
             {
                 int bit = BitOperations.Log2(pending);
                 pending ^= 1UL << bit;
                 int y = word * 64 + bit;
                 if (y <= 0 || y >= height - 5) continue;
+                if (y < page.Start || y >= page.End) page = new(input, (start, y));
                 int next = start;
                 for (int i = 0; i < stride; i++)
                 for (ulong mask = rows[bit * stride + i]; mask != 0; mask &= mask - 1)
                 {
                     int x = start + i * 64 + BitOperations.TrailingZeroCount(mask);
                     if (x < next) continue;
-                    ref readonly TileSnapshot tile = ref input.Cell(x, y);
+                    int dx = x - start;
+                    ref readonly TileSnapshot tile = ref page[dx, y];
                     if (tile.LiquidAmount == 0 || tile.LiquidType is not ((ushort)LiquidID.Water or (ushort)LiquidID.Lava) || UnderworldTerrain.BlocksQuickWater(tile)) continue;
                     kind = tile.LiquidType;
-                    bool supported = Full(input.Cell(x, y + 1));
-                    if (supported && (x == 0 || Full(input.Cell(x - 1, y))) && (x == columns.Length - 1 || Full(input.Cell(x + 1, y)))) continue;
+                    bool supported = Full(page[dx, y + 1]);
+                    if (supported && (x == 0 || Full(page[dx - 1, y])) && (x == columns.Length - 1 || Full(page[dx + 1, y]))) continue;
                     if (supported && kind == LiquidID.Water && y <= input.Region.WorldLayers.Surface && input.OceanDepths(x, y)) continue;
-                    next = FillBasin(x, y);
+                    next = FillBasin((x, y), tile.LiquidAmount);
                 }
             }
         }
 
-        int FillBasin(int x, int y)
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        int FillBasin((int X, int Y) at, int remaining)
         {
+            (int x, int y) = at;
             // 只沿重力可达的开口分配水量。横向固定一块，竖直沿当前列到世界底部。
             int min = Math.Max(0, x - width), max = Math.Min(lastX, x + width);
             int bottom = height - 5;
-            int remaining = input.Cell(x, y).LiquidAmount;
             int next = x + 1;
             int column = x, row = y;
             while (remaining > 0 && row <= bottom)
             {
                 int from = row;
+                SmoothWorldPass.EventColumn path = new(input, (column, row));
                 while (row < bottom)
                 {
-                    ReadOnlySpan<TileSnapshot> path = input.ReadStoneColumn(column, row + 1, bottom - row);
-                    int distance = 0;
-                    while (distance < path.Length && path[distance].LiquidAmount == 0 &&
-                        !UnderworldTerrain.BlocksQuickWater(path[distance])) distance++;
-                    row += distance;
-                    if (distance != path.Length) break;
+                    ref readonly TileSnapshot floor = ref path[0, row + 1];
+                    if (floor.LiquidAmount != 0 || UnderworldTerrain.BlocksQuickWater(floor)) break;
+                    row++;
+                    if (row == path.End) path = new(input, (column, row));
                 }
-                // 与母本 SettleWaterAt 一致，只有实际下落才按所在深度转换水和岩浆。
+                // 与母本SettleWaterAt一致，只有实际下落才按所在深度转换水和岩浆。
                 if (row > from && input._settings.Remix)
                     kind = (ushort)(row > input.Region._holeLavaLine && (row < input.Region._rockLayer - 80 || row > height - 350) &&
                         !input.OceanDepths(column, row) ? LiquidID.Lava : LiquidID.Water);
                 else if (row > from && row > input.Region._holeWaterLine) kind = (ushort)LiquidID.Lava;
-                ref readonly TileSnapshot center = ref input.Cell(column, row);
+                // 选最近的出口，等距取左。若出口仍在当前来源的半径内，截短另一侧不会改变选择。
+                ref (int Column, int Exit, ushort Kind) spill = ref spills[row];
+                if (spill.Column == column && spill.Exit != column && spill.Kind == kind && spill.Exit >= min && spill.Exit <= max)
+                {
+                    column = spill.Exit;
+                    continue;
+                }
+                ref readonly TileSnapshot center = ref path[0, row];
                 if (center.LiquidAmount != 0 && center.LiquidType != kind) break;
                 // 母本先补同类未满格，不能穿过薄液层直接落到更低的腔体。
-                ref readonly TileSnapshot below = ref input.Cell(column, row + 1);
+                ref readonly TileSnapshot below = ref path[0, row + 1];
                 if (row < bottom && below.LiquidAmount is > 0 and < byte.MaxValue && below.LiquidType == kind && !UnderworldTerrain.BlocksQuickWater(below))
                 {
                     int moved = Math.Min(remaining, byte.MaxValue - below.LiquidAmount);
+                    spills[row] = spills[row + 1] = default;
+                    spills[y - 1] = spills[y] = default;
                     input.Cell(column, row + 1, true).LiquidAmount += (byte)moved;
                     remaining -= moved;
                     input.Cell(x, y, true).LiquidAmount = (byte)remaining;
@@ -323,7 +339,10 @@ internal static class LiquidSettlement
                 }
                 if (west || east)
                 {
-                    column = west && (!east || column - left <= right - column) ? left : right;
+                    int exit = west && (!east || column - left <= right - column) ? left : right;
+                    // 被本来源横向边界截断时，其他来源可能看见更近的出口。
+                    if ((west || left > min) && (east || right < max)) spills[row] = (column, exit, kind);
+                    column = exit;
                     continue;
                 }
 
@@ -331,6 +350,8 @@ internal static class LiquidSettlement
                 int excess = Math.Max(0, total - byte.MaxValue * span);
                 if (excess == remaining) break;
                 total -= excess;
+                spills[row - 1] = spills[row] = default;
+                spills[y - 1] = spills[y] = default;
                 if (row != y) input.Cell(x, y, true).LiquidAmount = (byte)excess;
                 else next = right + 1;
                 int level = total / span, remainder = total % span;
@@ -402,7 +423,7 @@ internal static class LiquidSettlement
                     int bit = BitOperations.TrailingZeroCount(pending);
                     int x = word * 64 + bit;
                     remaining = (ulong.MaxValue - 1) << bit;
-                    // 下一次 MoveNext 重新读本字，可见刚落在同一行右侧的新液格。
+                    // 下一次MoveNext重新读本字，可见刚落在同一行右侧的新液格。
                     if (x >= cols.Left && x <= cols.Right) yield return (x, y);
                     pending = row[word] & remaining;
                 }
@@ -480,7 +501,7 @@ internal static class LiquidSettlement
         int right = Math.Min(inputLayer._settings.Width - 1, x + 3);
         for (int col = Math.Max(0, x - 3); !desert && col <= right; col++)
         {
-            // 只读当前 owner 内的连续列，未命中才跨界，保留首次物化次序。
+            // 只读当前owner内的连续列，未命中才跨界，保留首次物化次序。
             int row = top;
             while (!desert && row <= bottom)
             {
@@ -555,7 +576,7 @@ internal static class LiquidSettlement
                 if (below.LiquidAmount > 250) inputLayer.Cell(x, y + 1, true).LiquidAmount = byte.MaxValue;
                 else inputLayer.EnqueueSettleCell(x, y, indexed: true);
             }
-            // 入队只更改队列标记，重复 AddWater 不会改变顺序。保留液量比较在补满下格之后。
+            // 入队只更改队列标记，重复AddWater不会改变顺序。保留液量比较在补满下格之后。
             if (current.CheckingLiquid) continue;
             ref readonly TileSnapshot left = ref (columnCell != 0 ? ref tiles[index - stride] : ref inputLayer.Cell(x - 1, y));
             ref readonly TileSnapshot right = ref (columnCell < lastColumn ? ref tiles[index + stride] : ref inputLayer.Cell(x + 1, y));
@@ -702,7 +723,7 @@ internal static class LiquidSettlement
         void RemovePart(int col, int row)
         {
             ref TileSnapshot tile = ref inputLayer.Cell(col, row, true);
-            // KillTile 为每个吊灯部件生成十次碎屑，每次都从 genRand 选择材质。
+            // KillTile为每个吊灯部件生成十次碎屑，每次都从genRand选择材质。
             if (tile.TileType is 34 or 42)
                 for (int dust = 0; dust < 10; dust++) inputLayer._random.Next(2);
             tile.HasTile = tile.HalfBlock = tile.Inactive = tile.InvisibleBlock = tile.FullbrightBlock = false;
@@ -847,7 +868,7 @@ internal static class LiquidSettlement
 
     internal static int UpdateSettleCell(this PassLayer inputLayer, List<(int X, int Y, int Kill)> active, int index)
     {
-        // 活动格在入队时已经通过 Cell(..., true) 登记写入，结算结束前不会发布该块。
+        // 活动格在入队时已经通过Cell(..., true) 登记写入，结算结束前不会发布该块。
         (int x, int y, int kill) = active[index];
         (int columnSlot, int columnCell) = inputLayer._columnIndex[x];
         (int rowSlot, int rowCell) = inputLayer._rowIndex[y];
@@ -915,7 +936,7 @@ internal static class LiquidSettlement
                 dest.LiquidType = flowKind;
                 inputLayer.IndexSettleColumn(x, y + 1);
                 if (!dest.CheckingLiquid && dest.LiquidAmount > 0) inputLayer.EnqueueSettleCell(x, y + 1, indexed: true);
-                // 下格入队可能清位，因此两格都要在 AddWater 之后置位。
+                // 下格入队可能清位，因此两格都要在AddWater之后置位。
                 dest.SkipLiquid = true;
                 source.SkipLiquid = true;
                 if (source.LiquidAmount > 250) source.LiquidAmount = byte.MaxValue;
@@ -973,7 +994,7 @@ internal static class LiquidSettlement
             }
             if (count - priorCount != 2 || sourceAmount > 250) break;
         }
-        // 满源只查左右一格。全满时没有改量、唤醒或 254 的随机抽样。
+        // 满源只查左右一格。全满时没有改量、唤醒或254的随机抽样。
         if (count != 0 && total != byte.MaxValue * (count + 1))
         {
             byte target = (byte)Math.Round(total / (float)(count + 1));

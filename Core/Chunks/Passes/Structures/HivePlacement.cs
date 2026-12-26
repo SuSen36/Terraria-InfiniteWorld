@@ -31,7 +31,7 @@ internal static class HivePlacement
         return branches * distance + Math.Max(SiteMargin, shell + FrameDepthLimit);
     }
 
-    // Modified 是区域暂存块的写入日志，涵盖工具函数间接产生的帧和液体队列标记。
+    // Modified是区域暂存块的写入日志，涵盖工具函数间接产生的帧和液体队列标记。
     // 每座蜂巢开启新的去重区间，以便两座结构写过同一格时都能登记该格。
     internal static Rectangle CollectJungleWriteBounds(this PassLayer inputLayer, int[]? starts)
     {

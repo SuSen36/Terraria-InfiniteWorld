@@ -46,7 +46,8 @@ public sealed class GlowingMushroomsPass : ChunkGenPass
                 int top = input.Geometry.GetChunkStartY(owner);
                 int bottom = Math.Min(input._settings.Height, top + input.Geometry.Height + verticalReach);
                 List<Point> entries = new();
-                if (bottom > top)
+                int first = Math.Max(1, top - 2);
+                if (bottom > first)
                 {
                     foreach ((int x, ulong[]?[] groups) in index.GrowthColumns(
                         (Math.Max(1, left - horizontalReach), Math.Min(input._settings.Width - 1, left + input.Geometry.Width + horizontalReach)),
@@ -54,13 +55,13 @@ public sealed class GlowingMushroomsPass : ChunkGenPass
                     {
                         ulong[] jungle = groups[LatePassIndex.JungleGrassGroup] ?? Array.Empty<ulong>();
                         ulong[] mushrooms = groups[MushroomGrassGroup] ?? Array.Empty<ulong>();
-                        int words = Math.Max(jungle.Length, mushrooms.Length);
-                        for (int word = 0; word < words; word++)
+                        int words = Math.Min((bottom + 63) >> 6, Math.Max(jungle.Length, mushrooms.Length));
+                        for (int word = first >> 6; word < words; word++)
                         for (ulong bits = (word < jungle.Length ? jungle[word] : 0UL) |
                             (word < mushrooms.Length ? mushrooms[word] : 0UL); bits != 0; bits &= bits - 1)
                         {
                             int y = word * 64 + BitOperations.TrailingZeroCount(bits);
-                            if (y <= 0 || y >= input._settings.Height || y < top - 2 || y >= bottom ||
+                            if (y < first || y >= bottom ||
                                 x < left - horizontalReach || x >= left + input.Geometry.Width + horizontalReach) continue;
                             entries.Add(new Point(x, y));
                         }
@@ -84,18 +85,17 @@ public sealed class GlowingMushroomsPass : ChunkGenPass
                     int x = candidate.X, y = candidate.Y;
                     ref readonly TileSnapshot ground = ref input.Cell(x, y);
                     if (!ground.HasTile || ground.TileType is not (TileID.MushroomGrass or TileID.JungleGrass)) continue;
+                    if (input.Cell(x, y - 1).HasTile) continue;
+                    if (sampledColumn != x)
                     {
-                        if (sampledColumn != x)
-                        {
-                            sampledColumn = x;
-                            (double localSurface, double localRock) = input.Region.Profile.SampleContinuousLayers(input.PlantGlobalX(x));
-                            surface = (int)localSurface;
-                            rock = (int)localRock;
-                        }
-                        if (ground.TileType == TileID.MushroomGrass && y < surface || input.Cell(x, y - 1).HasTile) continue;
-                        random = UndergroundDecoration.At(input, new Point(x, y));
+                        sampledColumn = x;
+                        (double localSurface, double localRock) = input.Region.Profile.SampleContinuousLayers(input.PlantGlobalX(x));
+                        surface = (int)localSurface;
+                        rock = (int)localRock;
                     }
-                    if (y >= surface && ground.TileType == TileID.MushroomGrass && !input.Cell(x, y - 1).HasTile)
+                    if (ground.TileType == TileID.MushroomGrass && y < surface) continue;
+                    random = UndergroundDecoration.At(input, candidate);
+                    if (ground.TileType == TileID.MushroomGrass)
                     {
                         for (int attempt = 0; attempt < TreeAttempts && !input.Cell(x, y - 1).HasTile; attempt++)
                             if (input.GrowTree(x, y, random, surface)) FrameMushroomTreePlatforms(x, y);
@@ -109,7 +109,7 @@ public sealed class GlowingMushroomsPass : ChunkGenPass
             {
                 int firstTrunk = ground;
                 while (firstTrunk > 0 && input.Cell(x, firstTrunk - 1) is { HasTile: true, TileType: TileID.Trees }) firstTrunk--;
-                // GrowTree 的 RangeFrame 还覆盖树冠两侧和地基下方的平台。
+                // GrowTree的RangeFrame还覆盖树冠两侧和地基下方的平台。
                 int right = Math.Min(settings.Width - FrameMargin - 1, x + 3);
                 int bottom = Math.Min(settings.Height - FrameMargin - 1, ground + 2);
                 for (int col = Math.Max(FrameMargin, x - 3); col <= right; col++)

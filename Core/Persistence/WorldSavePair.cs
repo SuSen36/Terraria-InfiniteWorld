@@ -3,7 +3,7 @@ using System.IO;
 
 namespace TerrariaInfiniteWorld.Core.Persistence;
 
-/// <summary>在同一目录暂存原版与 tML 的本地世界文件，保留各自的回读校验和备份流程。</summary>
+/// <summary>在同一目录暂存原版与tML的本地世界文件，保留各自的回读校验和备份流程。</summary>
 internal sealed class WorldSavePair : IDisposable
 {
 	private readonly string _world;

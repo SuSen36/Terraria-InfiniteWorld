@@ -75,6 +75,7 @@ public sealed partial class RegionalStructureAdapter : IRegionalStructureAdapter
     public bool IsOre(ushort type) => TileID.Sets.Ore[type];
     public bool IsSolidTop(ushort type) => Main.tileSolidTop[type];
     public bool IsPlatform(ushort type) => TileID.Sets.Platforms[type];
+    public bool IsTable(ushort type) => Main.tileTable[type];
     public bool IsBoulder(ushort type) => TileID.Sets.Boulders[type];
     public bool DiesInLiquid(TileSnapshot tile)
     {
@@ -116,7 +117,7 @@ public sealed partial class RegionalStructureAdapter : IRegionalStructureAdapter
 
     public IRegionalChestInventory CreateChestInventory(Random random) => new ChestInventory(random);
 
-    // 所有入口都从同一条区域随机流消费，包括模组前缀钩子收到的 UnifiedRandom。
+    // 所有入口都从同一条区域随机流消费，包括模组前缀钩子收到的UnifiedRandom。
     private sealed class PrefixRandom(Random source) : UnifiedRandom(0)
     {
         protected override double Sample() => source.NextDouble();
@@ -141,7 +142,7 @@ public sealed partial class RegionalStructureAdapter : IRegionalStructureAdapter
         public RegionalChestItem this[int slot] { set => _items[slot].SetDefaults(value.Type); }
         public ref int Stack(int slot) => ref _items[slot].stack;
 
-        // Item.Prefix(-1) 自选全局 RNG。复用同版本的实际数值校验，保持拒绝重抽与 Apply 钩子的先后顺序。
+        // Item.Prefix(-1) 自选全局RNG。复用同版本的实际数值校验，保持拒绝重抽与Apply钩子的先后顺序。
         [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "TryGetPrefixStatMultipliersForItem")]
         private static extern bool TryModifiers(Item item, int prefix, out float damage, out float knockback, out float speed,
             out float size, out float shootSpeed, out float manaCost, out int crit);

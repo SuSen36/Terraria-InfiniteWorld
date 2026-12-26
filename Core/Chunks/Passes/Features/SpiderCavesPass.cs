@@ -225,7 +225,7 @@ public sealed class SpiderCavesPass : StructurePass
     {
         if (layer.PlaceStructureChest(x, y, 939, 15, nearCheck: true, searchDepth: StructureChestPlacement.FeatureSearchDepth))
         {
-            // 箱体占去罐子的一部分时，母本 CheckPot 也会拆除箱体外的剩余部件。
+            // 箱体占去罐子的一部分时，母本CheckPot也会拆除箱体外的剩余部件。
             Rectangle chest = new(x - 1, y - 1, 2, 2);
             Rectangle border = Rectangle.Inflate(chest, 1, 1);
             for (int col = border.Left; col < border.Right; col++)
@@ -249,14 +249,7 @@ public sealed class SpiderCavesPass : StructurePass
                 random.Next(2);
                 short frame = (short)(108 + random.Next(3) * 18);
                 if (!layer.Cell(x, y + 1).HasTile)
-                    for (int dy = 0; dy < 2; dy++)
-                    {
-                        ref TileSnapshot tile = ref layer.Cell(x, y + dy, true);
-                        tile.HasTile = true;
-                        tile.TileType = 165;
-                        tile.FrameX = frame;
-                        tile.FrameY = (short)(dy * 18);
-                    }
+                    layer.WriteStoneDecoration(new(x, y), (frame, true, false));
                 if (layer.Cell(x, y).TileType == 165) layer.CheckStoneDecoration(x, y);
             }
         }

@@ -71,7 +71,7 @@ public sealed partial class InfiniteWorldMapSystem
 	{
 		ILCursor cursor = new(il);
 		int playerIndex = 0, headX = 0, headY = 0;
-		// DrawMap also builds this hitbox for the minimap, before the fullscreen player loop.
+		// DrawMap在小地图玩家循环之前也构造同一头像命中盒。
 		cursor.Index = il.Instrs.Count;
 		bool found = cursor.TryGotoPrev(MoveType.Before,
 			i => i.MatchLdloc(out headX), i => i.MatchLdcR4(4f), i => i.MatchAdd(),

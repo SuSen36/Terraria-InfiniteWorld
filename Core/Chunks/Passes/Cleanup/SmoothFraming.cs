@@ -160,7 +160,7 @@ internal static class SmoothFraming
         if (stone[material]) material = 1;
         int oldX = tile.FrameX, oldY = tile.FrameY;
         FrameNeighbors neighbors = default;
-        // 中心已由 layer.Cell 装入。同块只算一次索引，跨块按原顺序触发延迟装入。
+        // 中心已由layer.Cell装入。同块只算一次索引，跨块按原顺序触发延迟装入。
         (int colSlot, int colCell) = layer._columnIndex[i];
         (int rowSlot, int rowCell) = layer._rowIndex[j];
         int stride = layer._geometry.Height;
@@ -362,7 +362,7 @@ internal static class SmoothFraming
 
         if (TileID.Sets.Dirt[material])
         {
-            // TestMerge 会递归重帧，必须按上、下、左、右依次读回合并结果。
+            // TestMerge会递归重帧，必须按上、下、左、右依次读回合并结果。
             for (int side = 0; side < 4; side++)
                 if (neighbors[side] >= 0 && (dirtMerge[neighbors[side]] || TileID.Sets.Snow[neighbors[side]])) TestNeighbor(side);
             MergeSet(material, TileID.Sets.Conversion.MergesWithDirtInASpecialWay);

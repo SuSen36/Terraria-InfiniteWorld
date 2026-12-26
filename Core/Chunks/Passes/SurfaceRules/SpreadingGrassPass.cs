@@ -12,14 +12,14 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 /// <summary>
-/// 地表草蔓延与表层材质扩散。对应原版 "Spreading Grass"（AddGenPasses 第 70 项）。
+/// 地表草蔓延与表层材质扩散。对应原版 "Spreading Grass"（AddGenPasses第70项）。
 ///
 /// 原版两轮：
 ///   1. 逐格扫 [50, maxTilesX-50) × [50, worldSurface]：
-///      丛林草(60) 的 3×3 邻域里，泥土(0) 若有空气则变丛林草、否则变泥(59)；
-///      石(1)/黏土(40)/矿 的 3×3 邻域里若存在空气且能识别出主导地表材质
-///     （沙 53、泥 59、丛林草 60、冰 147、雪 161、腐化 199/23），就整格替换成该材质。
-///   2. 逐列从上往下：上方有空气时遇到泥土(0) 就执行 SpreadGrass(0 → 2)。
+///      丛林草(60) 的3×3邻域里，泥土(0) 若有空气则变丛林草、否则变泥(59)；
+///      石(1)/黏土(40)/矿 的3×3邻域里若存在空气且能识别出主导地表材质
+///     （沙53、泥59、丛林草60、冰147、雪161、腐化199/23），就整格替换成该材质。
+///   2. 逐列从上往下：上方有空气时遇到泥土(0) 就执行SpreadGrass(0 → 2)。
 ///
 /// 普通地表不抽样；颠倒世界按全局列与行独立抽取曝光和侵染概率。
 /// </summary>
@@ -132,21 +132,15 @@ public sealed class SpreadingGrassPass : ChunkGenPass
                     if (layer.Cell(p.X, p.Y) is { HasTile: true, TileType: TileID.Dirt }) layer.SpreadGrass(p.X, p.Y, TileID.Dirt, TileID.Grass);
                 }
             }
-            // 先按原序消费地表，再接回实际排液量。提前借入其它地表页会改变曝光枚举。
-            PassLayer cleanup = layer.Region.RequireLayer(ChunkGenerator.RegionalQuickCleanupVersion);
-            cleanup.VisitSources?.Invoke((x, y) =>
-            {
-                layer.SelectEventColumn(x);
-                layer.Cell(x, y);
-            });
-            layer.LiquidCount += cleanup.CleanupLiquidEvents;
+            // 地表曝光枚举结束后再接入清理阶段的排液量，不能提前改变候选。
+            layer.LiquidCount += layer.ReadCleanupLiquidEvents();
             if (layer._settings.Remix) SpreadRemixGrass(layer);
             layer.BindEvents();
         });
     }
 
     // 山洞、地牢和斜坡会在母本的首次清团后切断地表。只复查草化命中的土层，
-    // 沿用 tileCounter 的四连通上限和只撤销 active 的语义，不拆除相邻物件的支撑。
+    // 沿用tileCounter的四连通上限和只撤销active的语义，不拆除相邻物件的支撑。
     private static void CheckSurfaceClump(PassLayer layer, Point start)
     {
         Span<Point> cells = stackalloc Point[MudCavesToGrassPass.ClumpLimit];
@@ -218,7 +212,9 @@ public sealed class SpreadingGrassPass : ChunkGenPass
         int edge = layer._settings.Width / 7;
         for (int x = 10; x < layer._settings.Width - 10; x++)
         {
-            ChunkRandomState domain = new(layer._settings.Seed, checked(layer.RegionOriginX + x));
+            long globalX = layer.PlantGlobalX(x);
+            ChunkRandomState domain = new(layer._settings.Seed, globalX);
+            bool columnCrimson = layer._settings.IsCrimsonAt(globalX);
             int end = x < edge + 2 || x >= layer._settings.Width - edge - 2 ? layer._settings.Height - 10 : layer._region._worldSurface + 2;
             layer.SelectEventColumn(x);
             for (int y = 10; y < end; y++)
@@ -226,7 +222,9 @@ public sealed class SpreadingGrassPass : ChunkGenPass
                 if (!(y < layer._region._worldSurface + domain.HashRange(y, layer._version + 2, 0, 3) ||
                     x < edge + domain.HashRange(y, layer._version + 3, 0, 3) ||
                     x >= layer._settings.Width - edge - domain.HashRange(y, layer._version + 4, 0, 3))) continue;
-                bool crimson = layer._settings.Drunk ? (x < layer._settings.Width / 2 + domain.HashRange(y, layer._version + 5, -2, 3)) == layer._settings.CrimsonLeft : layer._settings.Crimson;
+                bool crimson = layer._settings.Drunk && !layer._settings.BothEvils
+                    ? (x < layer._settings.Width / 2 + domain.HashRange(y, layer._version + 5, -2, 3)) == layer._settings.CrimsonLeft
+                    : columnCrimson;
                 for (int col = x - 1; col <= x + 1; col++)
                 {
                     ReadOnlySpan<ulong> words = index.RemixColumn(col);

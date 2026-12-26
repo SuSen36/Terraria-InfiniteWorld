@@ -7,7 +7,7 @@
 - 与 Terraria section 对齐的 200x150 chunk 几何；全局横向坐标为 `long`，`ActiveWindow` 是唯一运行时视图与坐标权威。
 - 基于 `.twld + TagCompound` 的 chunk 序列化与存储：`ChunkFormatVersion = 4`（`LegacyLiquidFormat = 3` 为旧液体编码，仅加载兼容读取），版本不匹配或校验和不符时抛 `InvalidDataException` 拒绝加载（`ChunkSerializer` 的加载校验）。
 - 原版风格持久世界对象的 chunk `.twld` 数据：箱子物品/名称、告示牌文本、图格实体、加权压力板、已保存 NPC/城镇 NPC、地图探索、液体更新队列、模组图格/墙身份，以及人体模型装备、物品展示框等 tModLoader 容器扩展。物品、NPC、图格实体、地图、模组方块和容器 payload 通过 tModLoader 风格 tag 保存，从而在不为每个模组硬编码字段的情况下保留模组数据。
-- 原版 worldgen 重定向：生成 pass 已重构为 `PassLayer` 发布链——各 pass 在 `Apply` 内经 `ChunkGenContext.GetPassInput` 借用前层状态、完成后由 `PassLayer.DeferOwners`/`FinishEdits` 调 `RegionalTerrain.PublishLayer` 发布当层，在 chunk 管线内按阶段推进，无独立临时世界（`RegionalMarbleVersion=32`，`GeneratorVersion=RegionalFinalCleanupVersion=115`）。
+- 原版 worldgen 重定向：生成 pass 已重构为 `PassLayer` 输入链——各 pass 在 `Apply` 内经 `ChunkGenContext.GetPassInput` 与 `PassLayer.ReadOwnerInputBefore` 借用前层状态、完成后由 `RegisterSource` 登记到 `RegionalTerrain._inputs`，在 chunk 管线内按阶段推进，无独立临时世界（`RegionalMarbleVersion=32`，`GeneratorVersion=RegionalFinalCleanupVersion=115`）。
 - 原版 segment 生成器架构已删除：其文件仅存于 git 历史，当前代码无对应实现。
 - 异步/预加载 chunk 队列：`AsyncChunkGenerationPump` + `IChunkGeneratorPreloader`，预加载阈值由 `PreloadRefreshTicks` 驱动列级预取。
 - 脏 chunk 跟踪：`DirtyChunkTracker` + `DirtyChunkTileSystem`（GlobalTile 钩子），仅 dirty chunk 参与保存与刷新。
@@ -70,7 +70,7 @@
 - NPC、物品、弹幕、城镇 NPC 房屋和入侵/事件位置的长期全局坐标持久化尚未迁移；窗口平移期的实体投影与在途物品重映射已实现（`InfiniteWorldSystem.SegmentEntities.cs`、`ProjectPendingItem`）。
 - 活动窗口之外的图鉴/世界事件状态仍需要专门的序列化流程。
 - tModLoader `TileIO` 是 internal 且以整个世界为单位，因此 chunk 持久化会为模组图格/墙身份以及可限定到图格/实体的世界保存容器扩展保存等价的 chunk-local tag。模组图格实体仍使用自己的 `SaveData`/`LoadData`。
-- 原版 worldgen 重定向已由 `PassLayer` 发布链取代临时世界沙盒方案（独立生成会产生拼接 seam 与加载问题）。剩余工作为对照 `SRC/1.4.4.9/Terraria/WorldGen.cs` 的 `AddGenerationPass` 全列表补齐遗漏或降级实现的 pass。
+- 原版 worldgen 重定向已由`PassLayer`输入链取代临时世界沙盒方案（独立生成会产生拼接 seam 与加载问题）。剩余工作为对照 `SRC/1.4.4.9/Terraria/WorldGen.cs` 的 `AddGenerationPass` 全列表补齐遗漏或降级实现的 pass。
 - 小地图/大地图尚无全局 X 偏移显示；多人地图同步策略尚未确认。
 - 功能目标中标为部分覆盖/未覆盖的晶塔列表与世界命名、命令系统、进度感知新大陆与专用模组兼容尚未实现。
 - 连续性口径由本项目路线决定：现有 Infinite 类型不采用"每条带 = 完整原版世界 + 拼接"，完整大陆与跨 region 的海岸/地狱路径连续性必须按 region 边界单独验证。

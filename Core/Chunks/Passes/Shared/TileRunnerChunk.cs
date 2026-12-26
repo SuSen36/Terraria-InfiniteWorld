@@ -4,23 +4,23 @@ using Terraria.ID;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 
 /// <summary>
-/// 原版 <c>WorldGen.TileRunner</c> 的 chunk 版本。
+/// 原版 <c>WorldGen.TileRunner</c> 的chunk版本。
 ///
 /// 逐行对齐的主循环：
-///   半径 num = strength * (remaining / steps)，每步先算半径再 remaining -= 1；
+///   半径num = strength * (remaining / steps)，每步先算半径再remaining -= 1；
 ///   遍历 [pos ± num * 0.5] 的矩形，对曼哈顿距离 &lt; strength * 0.5 * (1 ± 1.5%) 的格写入；
-///   随后 pos += dir，dir 每步受 rand(-10..10) * 0.05 扰动并 clamp 到 ±1。
+///   随后pos += dir，dir每步受rand(-10..10) * 0.05扰动并clamp到 ±1。
 ///
-/// type 语义与原版一致：
-///   type &gt;= 0  把格填成该 tile；
-///   type == -1  把格挖空；
-///   type == -2  挖空并按 waterLine / lavaLine 灌水或岩浆。
+/// type语义与原版一致：
+///   type &gt;= 0把格填成该tile；
+///   type == -1把格挖空；
+///   type == -2挖空并按waterLine / lavaLine灌水或岩浆。
 ///
 /// 与原版的差异与理由：
-///   1. 原版用全局 genRand 顺序流，随机数按格消耗；按 chunk 裁剪遍历会让序列错位。
-///      因此每个 runner 用独立 LCG 流（种子由调用方给出），遍历范围与 chunk 无关，
-///      只在写入时裁到本 chunk——同一次 runner 在任何 chunk 上重放结果一致。
-///   2. 跳过 type 专属分支（墙、特定 tile 的额外规则）。需要时由调用方另加。
+///   1. 原版用全局genRand顺序流，随机数按格消耗；按chunk裁剪遍历会让序列错位。
+///      因此每个runner用独立LCG流（种子由调用方给出），遍历范围与chunk无关，
+///      只在写入时裁到本chunk——同一次runner在任何chunk上重放结果一致。
+///   2. 跳过type专属分支（墙、特定tile的额外规则）。需要时由调用方另加。
 /// </summary>
 public static class TileRunnerChunk
 {
@@ -81,7 +81,7 @@ public static class TileRunnerChunk
             {
                 for (int globalY = minY; globalY <= maxY; globalY++)
                 {
-                    // 随机数必须在写入判定之前按原版顺序消耗，否则同一次 runner 在不同 chunk 上
+                    // 随机数必须在写入判定之前按原版顺序消耗，否则同一次runner在不同chunk上
                     // 会得到不同的序列。
                     double jitter = 1.0 + NextRange(ref state, -10, 11) * 0.015;
                     double distance = Math.Abs(globalX - posX) + Math.Abs(globalY - posY);
@@ -111,8 +111,8 @@ public static class TileRunnerChunk
                         continue;
                     }
 
-                    // 原版 TileRunner 的 addTile 默认为 false：只改 type、不把格子激活。
-                    // 因此在空气里撒石头/土/矿不会产生可见方块；只有 addTile=true 时才填实。
+                    // 原版TileRunner的addTile默认为false：只改type、不把格子激活。
+                    // 因此在空气里撒石头/土/矿不会产生可见方块；只有addTile=true时才填实。
                     if (!addTile && !tile.HasTile)
                     {
                         continue;
@@ -165,7 +165,7 @@ public static class TileRunnerChunk
     }
 
     /// <summary>
-    /// 原版 type &lt; 0 分支：清空格子；type == -2 时按水位灌水或岩浆。
+    /// 原版type &lt; 0分支：清空格子；type == -2时按水位灌水或岩浆。
     /// 水位以上或岩浆线以下灌水，岩浆线以下为岩浆。
     /// </summary>
     private static void CarveCell(ChunkGenContext ctx, ref TileSnapshot tile, int globalY, bool flood)
@@ -185,14 +185,14 @@ public static class TileRunnerChunk
         }
     }
 
-    /// <summary>LCG 推进并返回 [0,1) 的 double，用于方向初始扰动。</summary>
+    /// <summary>LCG推进并返回 [0,1) 的double，用于方向初始扰动。</summary>
     private static double NextUnit(ref uint state)
     {
         state = unchecked(state * 1664525u + 1013904223u);
         return (state >> 8) / 16777216.0;
     }
 
-    /// <summary>返回 [min, max) 的整数，对应原版 genRand.Next(min, max)。</summary>
+    /// <summary>返回 [min, max) 的整数，对应原版genRand.Next(min, max)。</summary>
     private static int NextRange(ref uint state, int min, int max)
     {
         if (max <= min)

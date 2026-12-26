@@ -61,7 +61,7 @@ public sealed class ClayPass : ChunkGenPass
             }
             if (settings.Remix)
             {
-                // 母本在 GenVars.rockLayer 保存地形末列的原始岩层高度。
+                // 母本在GenVars.rockLayer保存地形末列的原始岩层高度。
                 int lower = (batch.RockHigh) - 25;
                 int middleCount = SourceDensity.Count(batch.Seed, 1, area * 7e-5);
                 for (int i = 0; i < middleCount; i++)

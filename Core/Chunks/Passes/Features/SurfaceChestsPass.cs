@@ -9,10 +9,10 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// </summary>
 public sealed class SurfaceChestsPass : ChunkGenPass
 {
-    /// <summary>原版的列密度 0.005，换算成大世界总数 42。</summary>
+    /// <summary>原版的列密度0.005，换算成大世界总数42。</summary>
     private const double VanillaDensityPerColumn = 0.005;
 
-    /// <summary>worldSurfaceLow 相对 WorldSurfaceBase 的偏移（与 ShiniesPass 同口径）。</summary>
+    /// <summary>worldSurfaceLow相对WorldSurfaceBase的偏移（与ShiniesPass同口径）。</summary>
     private const int WorldSurfaceLowOffset = 20;
 
     private const int SaltColumn = 10401;

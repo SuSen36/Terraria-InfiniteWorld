@@ -31,7 +31,7 @@ internal static class EvilSpread
         internal (byte Top, byte End)[] UnwrittenColumns(JungleBlock block, ChunkGeometry geometry)
         {
             _columns ??= new (byte, byte)[geometry.Width];
-            // Modified 只登记首次写入。写过的列永久回到实时扫描，覆盖同格后续改写。
+            // Modified只登记首次写入。写过的列永久回到实时扫描，覆盖同格后续改写。
             while (_processed < block.Modified.Count)
             {
                 int index = block.Modified[_processed++];

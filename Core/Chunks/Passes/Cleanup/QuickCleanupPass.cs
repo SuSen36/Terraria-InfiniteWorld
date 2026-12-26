@@ -9,7 +9,7 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 
 /// <summary>
-/// 原版 "Quick Cleanup"（AddGenPasses 第 72 项）。
+/// 原版 "Quick Cleanup"（AddGenPasses第72项）。
 ///
 /// 按全球200列带回读前序候选，带内保留母本列序和纵向跨块写入。
 /// 蜜蜂材质先于清理，补土、补墙、液体与斜坡修正只提交给相交的目标块。
@@ -43,18 +43,6 @@ public sealed class QuickCleanupPass : ChunkGenPass
             LateDecorationCandidates candidates = layer.Region._decorationCandidates!;
             ulong[][]? bees = layer._settings.NotTheBees ? layer.BeeEdits() : null;
             int width = layer.Geometry.Width;
-            // 后继草化消费地表曝光和本层的排液余量。只请求仍未解析的来源，已提交的裁片不重复计数。
-            layer.VisitSources = visit =>
-            {
-                int surface = layer.Region.WorldLayers.Surface;
-                int last = layer._settings.Width / width;
-                for (int column = 0; column <= last; column++)
-                {
-                    if (layer.HasProjection(column)) continue;
-                    int x = Math.Min(column * width, layer._settings.Width - 1);
-                    visit(x, surface);
-                }
-            };
             layer.BindColumns((3, 0, layer._settings.Height), band =>
             {
                 int left = Math.Max(0, band.Left), right = Math.Min(layer._settings.Width, band.Left + width);

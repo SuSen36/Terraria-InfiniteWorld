@@ -13,7 +13,7 @@ namespace TerrariaInfiniteWorld.Core.Systems;
 
 public sealed partial class InfiniteWorldMapSystem
 {
-	// 原版虫洞命中框半径为 14 UI 像素。所有贴边标记使用同一份可放置中心范围。
+	// 原版虫洞命中框半径为14 UI像素。所有贴边标记使用同一份可放置中心范围。
 	private const int MapMarkerRadius = 14;
 	private Rectangle _fullscreenContent;
 	private Rectangle _mapMarkerBounds;
@@ -91,7 +91,7 @@ public sealed partial class InfiniteWorldMapSystem
 			cursor.EmitDelegate<Action>(() =>
 			{
 				RestoreFullscreenContent();
-				// 关闭按钮属于屏幕 UI，在羊皮纸之外也应接收首次左击。
+				// 关闭按钮属于屏幕UI，在羊皮纸之外也应接收首次左击。
 				if (_leftPressForControls)
 				{
 					_mapLeft.Restore(false);
@@ -123,7 +123,7 @@ public sealed partial class InfiniteWorldMapSystem
 			bool sameWindow = ReferenceEquals(_clickWindow, _fullscreenWindow);
 			bool left = sameWindow && _mapLeft.Pending && Main.mouseLeft;
 			bool right = sameWindow && _mapRight.Pending && Main.mouseRight;
-			// 原版在未缩放坐标中画头像，附加文字在 UI 坐标中绘制；共同使用纸身与屏幕的交集。
+			// 原版在未缩放坐标中画头像，附加文字在UI坐标中绘制；共同使用纸身与屏幕的交集。
 			_mapMarkers.Clear();
 			int leftEdge = (int)MathF.Ceiling(_fullscreenContent.Left / Main.UIScale);
 			int topEdge = (int)MathF.Ceiling(_fullscreenContent.Top / Main.UIScale);

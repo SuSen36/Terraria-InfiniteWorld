@@ -135,7 +135,7 @@ public sealed class MountCavesPass : ChunkGenPass
         private SurfaceTileReader? _neighbor;
         private long _neighborIndex;
 
-        // 只跨过当前列已证实为空的区间。按原顺序访问所经 owner，不能跳过其延迟装入。
+        // 只跨过当前列已证实为空的区间。按原顺序访问所经owner，不能跳过其延迟装入。
         internal int FirstPossibleRow(int x, int limit)
         {
             int row = 1;
@@ -183,7 +183,7 @@ public sealed class MountCavesPass : ChunkGenPass
             ChunkCoord owner = _geometry.GetChunkCoord(x, y);
             _left = checked((int)_geometry.GetChunkStartX(owner));
             _top = _geometry.GetChunkStartY(owner);
-            // 隧道与土山还在生成时只能读当前轨迹，后续 Pass 共享已完成的不可变标记。
+            // 隧道与土山还在生成时只能读当前轨迹，后续Pass共享已完成的不可变标记。
             if (includeMountains && liveTunnels == null)
             {
                 ConcurrentDictionary<ChunkCoord, byte[]> surface = region.MountainSurface.Owners;

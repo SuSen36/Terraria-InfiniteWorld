@@ -27,7 +27,7 @@ public sealed class DirtInRocksPass : ChunkGenPass
             int x = column - start;
             int y = ctx.LocalY(row);
             TileSnapshot tile = ctx.Chunk[x, y];
-            // 此前缀只有泥、石、沙。母本写入底层 type，保护地表线以上的沙。
+            // 此前缀只有泥、石、沙。母本写入底层type，保护地表线以上的沙。
             if (tile.TileType == TileID.Stone || (tile.TileType == TileID.Sand && row >= ctx.Region.WorldLayers.Surface))
             {
                 tile.TileType = TileID.Dirt;

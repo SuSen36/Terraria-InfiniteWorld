@@ -20,7 +20,7 @@ internal static class WaterPlantFraming
         }
     }
 
-    // 最终清理也会直接检查睡莲，不经过装饰帧的 HasTile 门槛。
+    // 最终清理也会直接检查睡莲，不经过装饰帧的HasTile门槛。
     internal static void CheckLilyPad(this PassLayer inputLayer, int x, int y)
     {
         if (!WaterPlantsPass.TryFrameLilyPad(inputLayer, (x, y))) inputLayer.KillDecorationTile(x, y);

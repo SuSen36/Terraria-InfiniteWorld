@@ -1,30 +1,45 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
 using Terraria.ModLoader.IO;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 基于 tModLoader 世界数据（.twld）的 chunk 持久化后端。
-/// chunk 数据统一保存在 `.twld` 中。
+/// 基于tModLoader世界数据（.twld）的chunk持久化后端。
+/// chunk数据统一保存在 `.twld` 中。
 /// </summary>
 public sealed class TwldChunkStore : IChunkStore
 {
     private const string ChunksKey = "chunks";
+    // 整个世界只有一笔图格缓存额度，不为每个区块或每次保存预分配。
+    private const int MaxPlaneCacheBytes = 80 * 1024 * 1024;
+    private int _cachedPlaneBytes;
     private readonly object _sync = new();
     private Dictionary<ChunkCoord, ChunkData> _chunks = new();
     private HashSet<ChunkCoord> _npcOwners = new();
+    private HashSet<long> _columnStarts = new();
 
-    // 仅缓存存储版本独占的平面标签。全量保存按固定次序扫描，满额时不驱逐，避免循环淘汰。
-    private const int ExportBudgetBytes = 32 * 1024 * 1024;
-    private const int ExportEntryOverhead = 2048;
-    private readonly Dictionary<ChunkCoord, (TagCompound Tag, int Bytes)> _exports = new();
-    private int _exportBytes;
-
-    // 只保留一个已替换的数组。锁外复制和存档快照持有旧块期间禁止回收。
+    // 只保留一组工作内存。旧块还被锁外读取或导出时，不能回收其图格数组。
     private TileSnapshot[]? _spareTiles;
+    private ChunkData.StoragePalette? _sparePalette;
     private int _activeReaders;
+
+    // 只索引首行。离窗存档与活动投影可能重叠，抽中后再核对其余行，不把预取中的半列当作目的地。
+    internal List<long> GetGeneratedColumnCandidates(ActiveWindow window)
+    {
+        List<long> columns;
+        lock (_sync)
+        {
+            columns = new List<long>(_columnStarts.Count + window.Columns.Length);
+            columns.AddRange(_columnStarts);
+            foreach (long? column in window.Columns)
+                if (column is long active && !_columnStarts.Contains(active)) columns.Add(active);
+        }
+        return columns;
+    }
 
     public bool Exists(ChunkCoord coord)
     {
@@ -62,7 +77,7 @@ public sealed class TwldChunkStore : IChunkStore
     internal readonly record struct TownNpcSnapshot(string Mod, string Name, int NetId, GlobalTilePosition Home,
         GlobalTilePosition Position, float OffsetX, float OffsetY, bool Homeless, string GivenName, int Variation);
 
-    // 晶塔按区块查询，住房名册只遍历已知含 NPC 的区块。锁内不克隆图格、不调用模组代码。
+    // 晶塔按区块查询，住房名册只遍历已知含NPC的区块。锁内不克隆图格、不调用模组代码。
     internal void CopyStoredTownNpcs(ChunkCoord? coord, List<TownNpcSnapshot> destination)
     {
         lock (_sync)
@@ -125,24 +140,41 @@ public sealed class TwldChunkStore : IChunkStore
 
     public void Save(ChunkData chunk)
     {
-        SaveOwnedChunk(chunk.CloneClean());
+        SaveOwnedChunk(chunk, transferOwnership: false);
         chunk.Dirty = false;
     }
 
-    // 提交后，调用方移交区块所有权。后续写入必须从 Load 取得独立副本。
-    internal void SaveOwnedChunk(ChunkData chunk)
+    // 移交后只能通过Load取得独立副本。公共Save保留调用方所有权，直接编码而不借走其数组。
+    internal void SaveOwnedChunk(ChunkData chunk, bool transferOwnership = true)
     {
-        chunk.Dirty = false;
+        if (transferOwnership) chunk.Dirty = false;
+        // 锁外编码，锁内一次发布。并发提交不能共用调色板的探测表。
+        ChunkData.StoragePalette palette = Interlocked.Exchange(ref _sparePalette, null) ?? new();
+        ChunkData stored = palette.Compact(chunk, transferOwnership);
+        Interlocked.CompareExchange(ref _sparePalette, palette, null);
         lock (_sync)
         {
-            if (_activeReaders == 0 && _spareTiles == null &&
-                _chunks.TryGetValue(chunk.Coord, out ChunkData? previous) && !ReferenceEquals(previous, chunk) && !previous.HasStoragePalette)
+            _chunks.TryGetValue(chunk.Coord, out ChunkData? previous);
+            if (previous?.StoredTilePlanes != null)
+            {
+                stored.InheritTilePlanes(previous);
+                _cachedPlaneBytes += stored.StoredPlaneBytes - previous.StoredPlaneBytes;
+            }
+            if (transferOwnership && _spareTiles == null && stored.HasStoragePalette && !chunk.HasStoragePalette)
+            {
+                _spareTiles = chunk.GenerationTiles;
+            }
+            else if (_activeReaders == 0 && _spareTiles == null &&
+                previous != null && !ReferenceEquals(previous, chunk) && !previous.HasStoragePalette)
             {
                 _spareTiles = previous.GenerationTiles;
             }
-            if (_exports.Remove(chunk.Coord, out (TagCompound Tag, int Bytes) cached))
-                _exportBytes -= cached.Bytes;
-            _chunks[chunk.Coord] = chunk;
+            _chunks[chunk.Coord] = stored;
+            if (chunk.Coord.Y == 0)
+            {
+                if (chunk.Generated) _columnStarts.Add(chunk.Coord.X);
+                else _columnStarts.Remove(chunk.Coord.X);
+            }
             if (chunk.Npcs.Count == 0) _npcOwners.Remove(chunk.Coord);
             else _npcOwners.Add(chunk.Coord);
         }
@@ -154,9 +186,8 @@ public sealed class TwldChunkStore : IChunkStore
         {
             foreach (ChunkCoord coord in coords)
             {
-                if (_exports.Remove(coord, out (TagCompound Tag, int Bytes) cached))
-                    _exportBytes -= cached.Bytes;
-                _chunks.Remove(coord);
+                if (_chunks.Remove(coord, out ChunkData? removed)) _cachedPlaneBytes -= removed.StoredPlaneBytes;
+                if (coord.Y == 0) _columnStarts.Remove(coord.X);
                 _npcOwners.Remove(coord);
             }
         }
@@ -166,6 +197,7 @@ public sealed class TwldChunkStore : IChunkStore
     {
         Dictionary<ChunkCoord, ChunkData> loaded = new();
         HashSet<ChunkCoord> owners = new();
+        HashSet<long> starts = new();
         ChunkData.StoragePalette? palette = null;
         chunksContainerCorrupted = false;
         IList<TagCompound> chunkTags = Array.Empty<TagCompound>();
@@ -189,6 +221,11 @@ public sealed class TwldChunkStore : IChunkStore
                 ChunkData chunk = ChunkSerializer.LoadTag(chunkTag);
                 chunk.Dirty = false;
                 loaded[chunk.Coord] = (palette ??= new()).Compact(chunk);
+                if (chunk.Coord.Y == 0)
+                {
+                    if (chunk.Generated) starts.Add(chunk.Coord.X);
+                    else starts.Remove(chunk.Coord.X);
+                }
                 if (chunk.Npcs.Count != 0) owners.Add(chunk.Coord);
                 else owners.Remove(chunk.Coord);
             }
@@ -200,9 +237,9 @@ public sealed class TwldChunkStore : IChunkStore
 
         lock (_sync)
         {
-            _exports.Clear();
-            _exportBytes = 0;
             _chunks = loaded;
+            _cachedPlaneBytes = 0;
+            _columnStarts = starts;
             _npcOwners = owners;
             _spareTiles = null;
         }
@@ -217,12 +254,16 @@ public sealed class TwldChunkStore : IChunkStore
     public void SaveWorldData(TagCompound tag, IReadOnlySet<ChunkCoord>? excludedCoords,
         IReadOnlyList<ChunkData>? completedChunks = null)
     {
+        ExportWorldData(tag, excludedCoords, completedChunks);
+    }
+
+    internal string ExportWorldData(TagCompound tag, IReadOnlySet<ChunkCoord>? excludedCoords,
+        IReadOnlyList<ChunkData>? completedChunks)
+    {
         // 在存储快照中合并尚未提交的预取结果，以存储中的快照为准。
         List<ChunkData> snapshot;
-        int storedCount;
         lock (_sync)
         {
-            storedCount = _chunks.Count;
             snapshot = new List<ChunkData>(_chunks.Values);
             if (completedChunks != null)
             {
@@ -237,29 +278,35 @@ public sealed class TwldChunkStore : IChunkStore
 
         try
         {
+            long start = Stopwatch.GetTimestamp();
+            ChunkSerializer.ExportBatch batch = new();
+            int budget = 0;
             List<TagCompound> chunks = new(snapshot.Count);
-            ChunkData.StoragePalette? palette = null;
             for (int i = 0; i < snapshot.Count; i++)
             {
                 ChunkData chunk = snapshot[i];
                 snapshot[i] = null!;
+                budget = Math.Min(MaxPlaneCacheBytes, budget + chunk.TilePlaneBudget);
                 if (excludedCoords?.Contains(chunk.Coord) == true)
                 {
                     continue;
                 }
 
-                if (i >= storedCount)
-                {
-                    chunks.Add(ChunkSerializer.SaveTag(chunk));
-                    continue;
-                }
-                chunks.Add(ExportStoredChunk(chunk, ref palette));
+                chunks.Add(ChunkSerializer.SaveTag(chunk, batch));
             }
 
             if (chunks.Count != 0)
             {
                 tag[ChunksKey] = chunks;
             }
+            long encoded = Stopwatch.GetTimestamp();
+            AdmitTilePlanes(batch, budget);
+            long finished = Stopwatch.GetTimestamp();
+            double ms = 1000d / Stopwatch.Frequency;
+            long other = encoded - start - batch.TileTicks - batch.ChecksumTicks;
+            return $"planes={batch.TileTicks * ms:F1} checksum={batch.ChecksumTicks * ms:F1} " +
+                $"otherTags={other * ms:F1} cache={(finished - encoded) * ms:F1} ms hits={batch.Hits}/{chunks.Count} " +
+                $"cacheBytes={Volatile.Read(ref _cachedPlaneBytes)} admissionBudget={budget}";
         }
         finally
         {
@@ -267,52 +314,28 @@ public sealed class TwldChunkStore : IChunkStore
         }
     }
 
-    private TagCompound ExportStoredChunk(ChunkData chunk, ref ChunkData.StoragePalette? palette)
+    private void AdmitTilePlanes(ChunkSerializer.ExportBatch batch, int budget)
     {
-        TagCompound? cached = null;
-        int remaining;
-        lock (_sync)
+        // 每次命中省去相同大小区块的逐格扫描，优先保留占用较小的平面。输出顺序不变。
+        batch.Candidates.Sort(static (a, b) => a.Bytes.CompareTo(b.Bytes));
+        foreach (ChunkSerializer.PlaneCandidate candidate in batch.Candidates)
         {
-            remaining = ExportBudgetBytes - _exportBytes;
-            if (_exports.TryGetValue(chunk.Coord, out (TagCompound Tag, int Bytes) entry) &&
-                _chunks.TryGetValue(chunk.Coord, out ChunkData? current) && ReferenceEquals(chunk, current))
-                cached = entry.Tag;
-        }
-
-        // TagCompound 和数组可被保存调用方修改，缓存和每次输出不能共享可写对象。
-        TagCompound encoded = cached == null ? ChunkSerializer.SaveTag(chunk) : (TagCompound)cached.Clone();
-        if (cached == null)
-        {
-            ChunkData compact = chunk.StorageEncodingChecked ? chunk : (palette ??= new()).Compact(chunk);
-            int bytes = remaining >= ExportEntryOverhead ? EstimateExportBytes(encoded, chunk) : int.MaxValue;
-            TagCompound? copy = bytes <= remaining ? (TagCompound)encoded.Clone() : null;
+            ChunkData chunk = candidate.Chunk;
+            int available = budget - Volatile.Read(ref _cachedPlaneBytes) + Volatile.Read(ref chunk.StoredPlaneBytes);
+            if (candidate.Previous == null && candidate.Bytes > available) continue;
+            TagCompound? cache = candidate.Bytes <= available ? ChunkSerializer.CopyTilePlanes(candidate.Encoded, batch.BatchingKey) : null;
             lock (_sync)
             {
-                bool matches = _chunks.TryGetValue(chunk.Coord, out ChunkData? current) && ReferenceEquals(current, chunk);
-                if (matches && !ReferenceEquals(compact, chunk)) _chunks[chunk.Coord] = compact;
-                if (matches && copy != null && bytes <= ExportBudgetBytes - _exportBytes && !_exports.ContainsKey(chunk.Coord))
-                {
-                    _exports.Add(chunk.Coord, (copy, bytes));
-                    _exportBytes += bytes;
-                }
+                // 锁外导出期间可能有替换、移除、重载或另一次保存。不能给旧版本记账。
+                if (!_chunks.TryGetValue(chunk.Coord, out ChunkData? current) || !ReferenceEquals(current, chunk) ||
+                    !ReferenceEquals(chunk.StoredTilePlanes, candidate.Previous)) continue;
+                int remaining = _cachedPlaneBytes - chunk.StoredPlaneBytes;
+                // 规则已变且新平面放不下时，退还失效缓存的额度。
+                if (candidate.Bytes > budget - remaining) cache = null;
+                chunk.StoredPlaneBytes = cache == null ? 0 : candidate.Bytes;
+                _cachedPlaneBytes = remaining + chunk.StoredPlaneBytes;
+                Volatile.Write(ref chunk.StoredTilePlanes, cache);
             }
         }
-        return encoded;
-    }
-
-    private static int EstimateExportBytes(TagCompound tag, ChunkData chunk)
-    {
-        // Load 的副本可能共享嵌套模组标签；即使外层版本没变也必须重新读取这些载荷。
-        long bytes = ExportEntryOverhead;
-        if (chunk.TileEntities.Count != 0 || chunk.ModTiles.Count != 0 || chunk.ModContainers.Count != 0)
-            bytes = int.MaxValue;
-        foreach (KeyValuePair<string, object> pair in tag)
-        {
-            if (pair.Value is byte[] data) bytes += data.Length;
-            else if (pair.Value is int[] plane) bytes += plane.LongLength * sizeof(int);
-            else if (pair.Value is not (byte or short or int or long)) bytes = int.MaxValue;
-            if (bytes > ExportBudgetBytes) break;
-        }
-        return (int)Math.Min(bytes, int.MaxValue);
     }
 }

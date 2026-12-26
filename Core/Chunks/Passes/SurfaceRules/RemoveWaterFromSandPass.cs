@@ -98,7 +98,7 @@ public sealed class RemoveWaterFromSandPass : ChunkGenPass
         }
     }
 
-    // -1 表示本段全空，0 表示遇到不排水的实块，正值为可排水的底面。
+    // -1表示本段全空，0表示遇到不排水的实块，正值为可排水的底面。
     private static int FindFloor(PassLayer input, (int X, int Start, int End) range)
     {
         int floor = -1;

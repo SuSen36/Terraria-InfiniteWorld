@@ -45,7 +45,7 @@ public sealed partial class InfiniteWorldSystem
 		return destination.HasValue;
 	}
 
-	// 出生区和床来自已存在的世界。活动列由 Main.tile 持有，离窗列由 FlushWindowChunks 保存。
+	// 出生区和床来自已存在的世界。活动列由Main.tile持有，离窗列由FlushWindowChunks保存。
 	private bool EnsureSpawnArea(long x, bool preload)
 	{
 		long first = ChunkGeometry.FloorDiv(x - RespawnWindowPaddingTiles, _geometry.Width);
@@ -251,7 +251,7 @@ public sealed partial class InfiniteWorldSystem
 				Main.sectionManager?.TilesLoaded(x - 1, y - WorldSpawnClearance, x + 1, y) == true;
 			if (loaded)
 			{
-				// 世界出生点的净空由发布落点的服务端判定；客户端只校验原版 Spawn 会再次校验的床。
+				// 世界出生点的净空由发布落点的服务端判定；客户端只校验原版Spawn会再次校验的床。
 				ready = !spawn.IsBed || Player.CheckSpawn(x, y);
 				if (!ready)
 					RequestRespawn(peer, useBed: false);

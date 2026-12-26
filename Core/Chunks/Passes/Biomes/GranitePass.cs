@@ -217,7 +217,7 @@ public sealed class GranitePass : BiomePass
                 layer.Frame(x,y,true);
                 layer.SquareWallFrame(x,y);
                 ulong state = fast ^ RegionalTileField.FastSeed((ulong)(x + 2654435769u + ((long)y << 6)) + ((ulong)y >> 2));
-                // FastSeed 保留 48 位，Next(8) 和 Next(2) 分别取最高三位和最高一位。
+                // FastSeed保留48位，Next(8) 和Next(2) 分别取最高三位和最高一位。
                 state = RegionalTileField.FastSeed(state);
                 if ((state >> 45) == 0 && layer.Cell(x,y).HasTile)
                 {

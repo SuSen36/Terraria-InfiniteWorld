@@ -13,8 +13,7 @@ using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
 /// <summary>
-/// 第103项「Micro Biomes」按区域顺序抽取配额和候选。两批矿车轨道共用通道高度与邻轨索引，
-/// 开挖触发的重帧与后续候选使用同一条随机流。
+/// 第103项「Micro Biomes」。红木树按全球来源列合并候选；两批矿车轨道共用通道高度与邻轨索引。
 /// </summary>
 public sealed class MicroBiomesPass : StructurePass
 {
@@ -54,92 +53,20 @@ public sealed class MicroBiomesPass : StructurePass
         ApplyLayer(ctx, static layer =>
         {
             Placement placement = new(layer);
-            layer._lateInput = layer._region.RequireLayer(ChunkGenerator.RegionalPilesVersion)._lateInput;
-            layer._lateSolid = layer._latePassSolid;
-            layer._smoothFrameTables = SmoothFraming.CreateSmoothFrameMaterials(layer._settings);
-            Array.Copy(layer._lateSolid, layer._smoothFrameTables.Solid, layer._smoothFrameTables.Solid.Length);
-            layer._coastalFrameEnabled = true;
-            layer.Micro._microTiles = (IMicroBiomeTileRules)layer._settings.StructureRules;
-            layer.FramingPiles = true;
-            foreach (int stage in new[] { ChunkGenerator.RegionalShimmerVersion, ChunkGenerator.RegionalHivesVersion, ChunkGenerator.RegionalJungleChestsVersion, ChunkGenerator.RegionalBuriedChestsVersion })
-                placement.Protected.AddRange(layer._region.RequireLayer(stage).Structures);
-            layer.JungleLootIndex = layer._region.RequireLayer(ChunkGenerator.RegionalJungleChestsPlacementVersion).JungleLootIndex;
+            placement.PlaceBeforeMahogany();
+            placement.PlaceMahoganyTrees();
             MicroBiomeSettings config = layer._settings.MicroBiomes;
-            Point Sample(int top, int right, int bottom, int left)
-            {
-                Point origin = new(layer._random.Next(left, layer._settings.Width - right), layer._random.Next(top, layer._settings.Height - bottom));
-                layer.SelectEventColumn(origin.X);
-                return origin;
-            }
-            int Quota(MicroBiomeRange range)
-            {
-                (int min, int max) = range.Bounds(layer._settings);
-                return layer._random.Next(min, max + 1);
-            }
-            int surface = (int)layer._region._worldSurface;
-            int rock = (int)layer._region.Rock[^1];
-
-            // 资格预检本身会抽机关数量，必须在死亡宝箱配额之前完成。
-            List<Point> candidates = placement.FindMicroChestCandidates();
-            int chestQuota = Quota(config.DeadManChests);
-            for (int attempt = 0; attempt < chestQuota && attempt < 2999 && candidates.Count > 0; attempt++)
-            {
-                int index = layer._random.Next(candidates.Count);
-                layer.SelectEventColumn(candidates[index].X);
-                placement.PlaceDeadManChest(candidates[index]);
-                candidates.RemoveAt(index);
-            }
-
-            bool undergroundPatches = !layer._settings.NotTheBees || layer._settings.Remix;
-            if (undergroundPatches)
-            {
-                int quota = Quota(config.ThinIcePatchCount);
-                for (int patch = 0; patch < quota; patch++)
-                    for (int attempt = 0; attempt <= 1000; attempt++)
-                        if (placement.PlaceMicroThinIce(Sample(surface + 20, 50, 200, 50))) break;
-            }
-
-            int shrineAttempts = Quota(config.SwordShrineAttempts) * (layer._settings.Anniversary ? 2 : 1);
-            double shrineChance = config.SwordShrinePlacementChance / (layer._settings.Anniversary ? 2.0 : 1.0);
-            for (int shrine = 0; shrine < shrineAttempts; shrine++)
-            {
-                if (!(shrine == 0 && layer._settings.Anniversary) && layer._random.NextDouble() > shrineChance) continue;
-                for (int attempt = 0; attempt <= layer._settings.Width; attempt++)
-                {
-                    int y = (int)layer._region.Surface[^1] + layer._random.Next(50, 100);
-                    int x = layer._random.Next(2) == 0 ? layer._random.Next(50, (int)(layer._settings.Width * 0.3)) : layer._random.Next((int)(layer._settings.Width * 0.7), layer._settings.Width - 50);
-                    layer.SelectEventColumn(x);
-                    if (placement.PlaceMicroEnchantedSword(new Point(x, y))) break;
-                }
-            }
-
-            if (undergroundPatches)
-            {
-                int campsites = Quota(config.CampsiteCount);
-                for (int attempt = 1; attempt < 1000 && campsites > 0; attempt++)
-                    if (placement.PlaceMicroCampsite(Sample(surface, BeachDistance, 200, BeachDistance))) campsites--;
-
-                int explosives = Quota(config.ExplosiveTrapCount);
-                if ((layer._settings.Good || layer._settings.NoTraps) && !layer._settings.NotTheBees) explosives = (int)(explosives * 1.5);
-                int top = layer._settings.Remix ? surface : rock;
-                int bottom = layer._settings.Remix ? rock : 200;
-                for (int attempt = 1; attempt < 3000 && explosives > 0; attempt++)
-                    if (placement.PlaceMicroMiningExplosives(Sample(top, BeachDistance, bottom, BeachDistance))) explosives--;
-            }
-
-            int trees = Quota(config.LivingTreeCount);
-            for (int attempt = 0; attempt < 20000 && trees > 0; attempt++)
-                if (placement.PlaceMicroMahoganyTree(Sample(surface + 50, 50, 500, 50))) trees--;
+            int surface = layer._region._worldSurface;
 
             // 两批共用一个生成器，首批成功路径留下的通道高度会影响次批。
             Placement.MicroTracks tracks = new(layer);
             for (int batch = 0; batch < 2; batch++)
             {
-                int count = batch == 0 ? Quota(config.LongTrackCount) : Quota(config.StandardTrackCount);
+                int count = placement.Quota(batch == 0 ? config.LongTrackCount : config.StandardTrackCount);
                 (int minLength, int maxLength) = (batch == 0 ? config.LongTrackLength : config.StandardTrackLength).Bounds(layer._settings);
                 for (int path = 0; path < count; path++)
                     for (int attempt = 0; attempt <= layer._settings.Width; attempt++)
-                        if (tracks.Place(Sample(surface, 10, 200, 10), minLength, maxLength)) break;
+                        if (tracks.Place(placement.Sample(surface, 10, 200, 10), minLength, maxLength)) break;
             }
 
             if (!layer._settings.NotTheBees)
@@ -159,9 +86,202 @@ public sealed class MicroBiomesPass : StructurePass
 
     internal const int TrackCapacity = 4096;
 
+    private const int MahoganyAttempts = 20000;
+    private const int MahoganyFloorOffset = 3;
+    private const int MahoganyFloorWidth = 6;
+    private const int MahoganyFloorDepth = 200;
+    private const int MahoganyCeilingOffset = 5;
+    private const int MahoganyCeilingDepth = 60;
+    private const int MahoganyClearance = 30;
+    private const int MahoganyTopInset = 50;
+    private const int MahoganyBottomInset = 500;
+    private const int MahoganyProtectionHalfWidth = 30;
+    private const int MahoganySalt = 0x4D4148;
+    private const int MahoganyQuotaSalt = 0x4D4151;
+
+    // 母本两侧50格是有限世界的边距，不是来源间距。按完整参考宽度平铺，
+    // 每带共用一次配额和20000次尝试；裁剪只筛坐标，不改变尝试序号。
+    internal readonly record struct MahoganySource(ChunkRandomState Domain, int Left, int Span)
+    {
+        internal int Quota((int Min, int Max) bounds) => Domain.HashRange(ChunkGenerator.RegionalMicroBiomesVersion,
+            MahoganyQuotaSalt, bounds.Min, bounds.Max + 1);
+
+        internal IEnumerable<PlantPlacement.Trial> Trials(int width, int first = 0)
+        {
+            int start = Math.Max(0, first - Left);
+            int length = Math.Min(Span, first + width - Left) - start;
+            if (length <= 0) yield break;
+            for (int attempt = 0; attempt < MahoganyAttempts; attempt++)
+            {
+                long id = ((long)ChunkGenerator.RegionalMicroBiomesVersion << 32) | (uint)attempt;
+                int offset = Domain.HashRange(id, MahoganySalt, 0, Span);
+                if ((uint)(offset - start) >= (uint)length) continue;
+                int seed = Domain.HashRange(id, PlantPlacement.ShapeSalt, 0, int.MaxValue);
+                yield return new PlantPlacement.Trial(Left + offset, new ChunkRandomState(seed, id));
+            }
+        }
+    }
+
+    internal static IEnumerable<MahoganySource> MahoganySources((int Seed, int Width) plan, (long Start, int Width) range)
+    {
+        long index = ChunkGeometry.FloorDiv(range.Start, plan.Width);
+        int left = -ChunkGeometry.FloorMod(range.Start, plan.Width);
+        for (; left < range.Width; left += plan.Width, index++)
+            yield return new MahoganySource(new ChunkRandomState(plan.Seed, index), left, plan.Width);
+    }
+
+    // 随机点仅是向下搜索的起点。树干中心和宝箱由六格地基决定，不能把搜索路径算作树体。
+    private readonly record struct MahoganySite(Point Floor, Point Ceiling)
+    {
+        internal Point Anchor => new(Floor.X + MahoganyFloorOffset, Floor.Y);
+    }
+
+    // 根最长51步，树冠和递归刷帧也不超过相邻一列。只隔离实际触达的前态页，
+    // 在完整树形通过检查后一次性交给事件层，避免边缘试画和正式落笔消耗两次刷帧随机。
+    private sealed class MahoganyField : PassLayer
+    {
+        internal const int FrameBorder = 7;
+        private readonly PassLayer _source;
+
+        internal MahoganyField(PassLayer source, MahoganySite site)
+            : base(source, source._version, -1, new((1, (source._settings.Height - 1) / source.Geometry.Height)), source.Random)
+        {
+            _source = source;
+            TargetSlot = _columnIndex[site.Anchor.X].Slot;
+            EventFirstSlot = TargetSlot - _rows;
+            _blocks = new JungleBlock[3 * _rows];
+            _lateInput = source._lateInput;
+            _lateSolid = source._lateSolid;
+            _smoothFrameTables = source._smoothFrameTables;
+            _coastalFrameEnabled = source._coastalFrameEnabled;
+            FramingPiles = source.FramingPiles;
+            Micro._microTiles = source.Micro._microTiles;
+        }
+
+        protected internal override JungleBlock LoadInput(ChunkCoord key)
+        {
+            int slot = checked((int)key.X * _rows + key.Y);
+            int buffer = _source.BufferSlot(slot);
+            JungleBlock source = _source._blocks[buffer] ??= _source.LoadInput(key);
+            JungleBlock page = _region.TrialBlocks.TryPop(out JungleBlock spare) ? spare : new(trial: true);
+            source.Tiles.CopyTo(page.Tiles, 0);
+            LoadedSlots.Add(slot);
+            return page;
+        }
+
+        internal void Finish(bool commit)
+        {
+            foreach (int slot in LoadedSlots)
+            {
+                JungleBlock page = _blocks[BufferSlot(slot)]!;
+                if (commit && page.Modified.Count != 0)
+                {
+                    int left = slot / _rows * _geometry.Width, top = slot % _rows * _geometry.Height;
+                    foreach (int index in page.Modified)
+                    {
+                        int x = left + index / _geometry.Height, y = top + index % _geometry.Height;
+                        _source.Cell(x, y, true) = page.Tiles[index];
+                    }
+                }
+                page.Dirty.SetAll(false);
+                page.Modified.Clear();
+                page.MaterialsBefore = 0;
+                if (_region.TrialBlocks.Count < 8) _region.TrialBlocks.Push(page);
+            }
+            if (commit)
+            {
+                _source._structureBounds = _structureBounds;
+                if (LastMaterialMerge.HasValue) _source._mergeEdges = LastMaterialMerge.Value;
+                _source.Micro.MicroProjectiles.AddRange(Micro.MicroProjectiles);
+                foreach ((ChunkCoord key, List<(int X, int Y, int Order)> events) in Water)
+                {
+                    if (!_source.Water.TryGetValue(key, out List<(int X, int Y, int Order)> queue)) _source.Water.Add(key, queue = new());
+                    queue.AddRange(events);
+                }
+                _source.LiquidCount = LiquidCount;
+            }
+        }
+    }
+
     private sealed class Placement(PassLayer layer)
     {
         internal readonly List<Rectangle> Protected = new();
+
+        internal void PlaceBeforeMahogany()
+        {
+            layer._lateInput = layer._region.RequireLayer(ChunkGenerator.RegionalPilesVersion)._lateInput;
+            layer._lateSolid = layer._latePassSolid;
+            layer._smoothFrameTables = SmoothFraming.CreateSmoothFrameMaterials(layer._settings);
+            Array.Copy(layer._lateSolid, layer._smoothFrameTables.Solid, layer._smoothFrameTables.Solid.Length);
+            layer._coastalFrameEnabled = true;
+            layer.Micro._microTiles = (IMicroBiomeTileRules)layer._settings.StructureRules;
+            layer.FramingPiles = true;
+            foreach (int stage in new[] { ChunkGenerator.RegionalShimmerVersion, ChunkGenerator.RegionalHivesVersion, ChunkGenerator.RegionalJungleChestsVersion, ChunkGenerator.RegionalBuriedChestsVersion })
+                Protected.AddRange(layer._region.RequireLayer(stage).Structures);
+            layer.JungleLootIndex = layer._region.RequireLayer(ChunkGenerator.RegionalJungleChestsPlacementVersion).JungleLootIndex;
+            MicroBiomeSettings config = layer._settings.MicroBiomes;
+            int surface = (int)layer._region._worldSurface;
+            int rock = (int)layer._region.Rock[^1];
+
+            // 资格预检本身会抽机关数量，必须在死亡宝箱配额之前完成。
+            List<Point> candidates = FindMicroChestCandidates();
+            int chestQuota = Quota(config.DeadManChests);
+            for (int attempt = 0; attempt < chestQuota && attempt < 2999 && candidates.Count > 0; attempt++)
+            {
+                int index = layer._random.Next(candidates.Count);
+                PlaceDeadManChest(candidates[index]);
+                candidates.RemoveAt(index);
+            }
+
+            bool undergroundPatches = !layer._settings.NotTheBees || layer._settings.Remix;
+            if (undergroundPatches)
+            {
+                int quota = Quota(config.ThinIcePatchCount);
+                for (int patch = 0; patch < quota; patch++)
+                    for (int attempt = 0; attempt <= 1000; attempt++)
+                        if (PlaceMicroThinIce(Sample(surface + 20, 50, 200, 50))) break;
+            }
+
+            int shrineAttempts = Quota(config.SwordShrineAttempts) * (layer._settings.Anniversary ? 2 : 1);
+            double shrineChance = config.SwordShrinePlacementChance / (layer._settings.Anniversary ? 2.0 : 1.0);
+            for (int shrine = 0; shrine < shrineAttempts; shrine++)
+            {
+                if (!(shrine == 0 && layer._settings.Anniversary) && layer._random.NextDouble() > shrineChance) continue;
+                for (int attempt = 0; attempt <= layer._settings.Width; attempt++)
+                {
+                    int y = (int)layer._region.Surface[^1] + layer._random.Next(50, 100);
+                    int x = layer._random.Next(2) == 0 ? layer._random.Next(50, (int)(layer._settings.Width * 0.3)) : layer._random.Next((int)(layer._settings.Width * 0.7), layer._settings.Width - 50);
+                    layer.SelectEventColumn(x);
+                    if (PlaceMicroEnchantedSword(new Point(x, y))) break;
+                }
+            }
+
+            if (undergroundPatches)
+            {
+                int campsites = Quota(config.CampsiteCount);
+                for (int attempt = 1; attempt < 1000 && campsites > 0; attempt++)
+                    if (PlaceMicroCampsite(Sample(surface, BeachDistance, 200, BeachDistance))) campsites--;
+
+                int explosives = Quota(config.ExplosiveTrapCount);
+                if ((layer._settings.Good || layer._settings.NoTraps) && !layer._settings.NotTheBees) explosives = (int)(explosives * 1.5);
+                int top = layer._settings.Remix ? surface : rock;
+                int bottom = layer._settings.Remix ? rock : 200;
+                for (int attempt = 1; attempt < 3000 && explosives > 0; attempt++)
+                    if (PlaceMicroMiningExplosives(Sample(top, BeachDistance, bottom, BeachDistance))) explosives--;
+            }
+        }
+
+        internal Point Sample(int top, int right, int bottom, int left)
+        {
+            Point origin = new(layer._random.Next(left, layer._settings.Width - right), layer._random.Next(top, layer._settings.Height - bottom));
+            layer.SelectEventColumn(origin.X);
+            return origin;
+        }
+        internal int Quota(MicroBiomeRange range)
+        {
+            (int min, int max) = range.Bounds(layer._settings);
+            return layer._random.Next(min, max + 1);
+        }
 
         internal bool PlaceMicroCampsite(Point origin)
         {
@@ -320,13 +440,13 @@ public sealed class MicroBiomesPass : StructurePass
                     if (slots == 8000) break;
                     slots++;
                     Point anchor = new(x, y);
-                    _microChestItems[anchor] = items;
-                    layer.SelectEventColumn(x);
                     if (!IsGoodMicroChest(anchor)) continue;
+                    _microChestItems[anchor] = items;
                     ClearMicroChestCaches();
                     FindBoulderTrapSpots(new Point(x, y + 1));
                     FindDartTrapSpots(new Point(x, y + 1));
-                    if (AreThereEnoughTraps() && CanPlaceMicro(new Rectangle(x, y, 1, 1), 10, true)) candidates.Add(anchor);
+                    if (!AreThereEnoughTraps() || !CanPlaceMicro(new Rectangle(x, y, 1, 1), 10, true)) continue;
+                    candidates.Add(anchor);
                 }
             }
             return candidates;
@@ -335,14 +455,19 @@ public sealed class MicroBiomesPass : StructurePass
         private bool IsGoodMicroChest(Point p)
         {
             if (p.X < 50 || p.Y < 50 || p.X >= layer._settings.Width - 50 || p.Y >= layer._settings.Height - 50 || layer.OceanDepths(p.X, p.Y)) return false;
-            TileSnapshot chest = layer.Cell(p.X, p.Y);
+            layer.SelectEventColumn(p.X);
+            ref readonly TileSnapshot chest = ref layer.Cell(p.X, p.Y);
             if (chest.TileType != 21 || chest.FrameX / 36 != 1 || !layer._lateInput.Clearable[layer.Cell(p.X, p.Y + 2).TileType]) return false;
-            for (int x = p.X - 20; x <= p.X + 20; x++)
-                for (int y = p.Y - 20; y <= p.Y + 20; y++)
-                {
-                    TileSnapshot tile = layer.Cell(x, y);
+            const int wireRadius = 20;
+            int bottom = p.Y + wireRadius + 1;
+            for (int x = p.X - wireRadius; x <= p.X + wireRadius; x++)
+            for (int y = p.Y - wireRadius; y < bottom;)
+            {
+                ReadOnlySpan<TileSnapshot> column = layer.ReadStoneColumn(x, y, bottom - y);
+                foreach (ref readonly TileSnapshot tile in column)
                     if (tile.WireRed || tile.WireBlue || tile.WireGreen || tile.WireYellow) return false;
-                }
+                y += column.Length;
+            }
             int limit = layer._region.GrassWallCount?.Limit ?? GrassWallPass.DirtCountLimit;
             layer.Caves._caveCount = layer.Caves._caveRock = layer.Caves._caveIce = layer.Caves._caveSand = layer.Caves._caveLava = layer.Caves._caveShroom = 0;
             layer.Caves._countedCave.Clear();
@@ -353,7 +478,7 @@ public sealed class MicroBiomesPass : StructurePass
                 int x = current.X, y = current.Y;
                 if (layer.Caves._countedCave.Contains(current)) continue;
                 if (x <= 1 || y <= 1 || x >= layer._settings.Width - 1 || y >= layer._settings.Height - 1) { layer.Caves._caveCount = limit; break; }
-                TileSnapshot tile = layer.Cell(x, y);
+                ref readonly TileSnapshot tile = ref layer.Cell(x, y);
                 if (tile.WallType != 0 || tile.LiquidType == LiquidID.Shimmer && tile.LiquidAmount > 0) { layer.Caves._caveCount = limit; break; }
                 if (tile.LiquidType == LiquidID.Lava && tile.LiquidAmount > 0) layer.Caves._caveLava++;
                 if (tile.HasTile)
@@ -363,7 +488,7 @@ public sealed class MicroBiomesPass : StructurePass
                     if (tile.TileType is 147 or 161) layer.Caves._caveIce++;
                     if (tile.TileType is 53 or 396 or 397) layer.Caves._caveSand++;
                 }
-                if (layer.MicroActions.MicroSolidTile(x, y)) continue;
+                if (layer.MicroActions.MicroSolidOrSloped(in tile) && !tile.HalfBlock && tile.Slope == 0) continue;
                 layer.Caves._countedCave.Add(current);
                 layer.Caves._caveCount++;
                 layer.Caves._caveFrontier.Push(new Point(x, y + 1)); layer.Caves._caveFrontier.Push(new Point(x, y - 1));
@@ -795,9 +920,7 @@ public sealed class MicroBiomesPass : StructurePass
 
         internal bool PlaceMicroEnchantedSword(Point origin)
         {
-            Dictionary<ushort, int> dictionary = new();
-            ScanMicroMaterials(new Point(origin.X - 25, origin.Y - 25), dictionary, [0, 1]);
-            if (dictionary[0] + dictionary[1] < 1250)
+            if (ScanMicroMaterials(origin).DirtAndStone < 1250)
             {
                 return false;
             }
@@ -1023,36 +1146,78 @@ public sealed class MicroBiomesPass : StructurePass
             return true;
         }
 
-        internal bool PlaceMicroMahoganyTree(Point origin)
+        internal void PlaceMahoganyTrees()
         {
-            if (!FindMicro(new Point(origin.X - 3, origin.Y), 0, 1, 200, MicroSearch.SolidFloor, out Point result))
+            TerrainRegionSettings settings = layer._settings;
+            (int Min, int Max) quota = settings.MicroBiomes.LivingTreeCount.Bounds(settings);
+            int top = layer._region._worldSurface + MahoganyTopInset;
+            int bottom = settings.Height - MahoganyBottomInset;
+            // 保护框以地面左端而非采样点为中心，先裁掉不可能通过 CanPlace 的范围。
+            const int first = MahoganyFloorOffset + MahoganyProtectionHalfWidth;
+            int width = settings.Width - 2 * MahoganyProtectionHalfWidth;
+            Random previous = layer.Random;
+            try
             {
-                return false;
-            }
-            if (!FindMicro(new Point(result.X, result.Y - 5), 0, -1, 120, MicroSearch.Ceiling, out Point result2) || result.Y - 5 - result2.Y > 60)
-            {
-                return false;
-            }
-            if (result.Y - result2.Y < 30)
-            {
-                return false;
-            }
-            if (!CanPlaceMicro(new Rectangle(result.X - 30, result.Y - 60, 60, 90)))
-            {
-                return false;
-            }
-            if (!layer._settings.Drunk || layer._random.Next(50) > 0)
-            {
-                Dictionary<ushort, int> dictionary = new();
-                ScanMicroMaterials(new Point(result.X - 25, result.Y - 25), dictionary, [0, 59, 60, 147, 1]);
-                int num = dictionary[0] + dictionary[1];
-                int num2 = dictionary[59] + dictionary[60];
-                if (dictionary[147] > num2 || num > num2 || num2 < 50)
+                foreach (MahoganySource source in MahoganySources((settings.Seed, settings.Width), (layer.RegionOriginX, settings.Width)))
                 {
-                    return false;
+                    int remaining = source.Quota(quota);
+                    if (remaining == 0) continue;
+                    foreach (PlantPlacement.Trial trial in source.Trials(width, first))
+                    {
+                        layer.SelectEventColumn(trial.X);
+                        int y = trial.Row(top, bottom);
+                        if (!PlaceMicroMahoganyTree(new Point(trial.X, y), trial)) continue;
+                        remaining--;
+                        if (remaining == 0) break;
+                    }
                 }
             }
-            layer._structureBounds = new Rectangle(origin.X, origin.Y, 1, 1);
+            finally
+            {
+                layer.Random = previous;
+            }
+        }
+
+        internal bool PlaceMicroMahoganyTree(Point origin, PlantPlacement.Trial? proposal = null)
+        {
+            if (!FindMahoganySite(origin, out MahoganySite site)) return false;
+            Point result = site.Floor;
+            if (!CanPlaceMicro(new Rectangle(result.X - MahoganyProtectionHalfWidth, result.Y - 60, 2 * MahoganyProtectionHalfWidth, 90)))
+            {
+                return false;
+            }
+            // 普通世界在材料判定后才需要随机流；醉酒世界的豁免抽取必须先于扫描。
+            bool drunk = layer._settings.Drunk;
+            if (drunk && proposal.HasValue) layer.Random = proposal.Value.RandomForShape();
+            if (!drunk || layer._random.Next(50) > 0)
+            {
+                MicroMaterials materials = ScanMicroMaterials(result);
+                int jungle = materials.Mud + materials.JungleGrass;
+                if (materials.Snow > jungle || materials.DirtAndStone > jungle || jungle < 50) return false;
+            }
+            if (!drunk && proposal is { } candidate) layer.Random = candidate.RandomForShape();
+            // 根最多走51步，笔刷向右最多再扩3格。内部树不会因越界回滚，直接走母本写入路径。
+            const int reach = 51 + 3 + MahoganyField.FrameBorder;
+            if (proposal.HasValue && (result.X < reach || result.X >= layer._settings.Width - reach))
+            {
+                MahoganyField field = new(layer, site);
+                bool placed = new Placement(field).GrowMahogany(site);
+                field.Finish(placed);
+                if (!placed) return false;
+            }
+            else GrowMahogany(site);
+            Point anchor = site.Anchor;
+            layer.PlaceStructureChest(anchor.X, anchor.Y - 1, layer._random.Next(4) != 0 ? MicroJungleItem() : 0, 10);
+            RegisterMicroArea(anchor, new Rectangle(result.X - MahoganyProtectionHalfWidth, result.Y - 30, 2 * MahoganyProtectionHalfWidth, 60), 0, true, StructureType.MahoganyTree);
+            return true;
+        }
+
+        private bool GrowMahogany(MahoganySite site)
+        {
+            (Point result, Point result2) = site;
+            const int border = MahoganyField.FrameBorder;
+            bool fits = true;
+            layer._structureBounds = new Rectangle(site.Anchor, new Size(1, 1));
             int num3 = (result.Y - result2.Y - 9) / 5;
             int num4 = num3 * 5;
             int num5 = 0;
@@ -1135,6 +1300,11 @@ public sealed class MicroBiomesPass : StructurePass
                 {
                     MicroBlotches(x, y, 4, 2, 4, 2, 0.3, (col, row) =>
                     {
+                        if (layer is MahoganyField && (col < border || col >= layer._settings.Width - border))
+                        {
+                            fits = false;
+                            return;
+                        }
                         if (layer.Cell(col, row).HasTile && layer.Cell(col, row).TileType is (383 or 21 or 467 or 226 or 237)) return;
                         if (layer.Cell(col, row).WallType is 78 or 87) return;
                         MicroSetTile(col, row, 384, false);
@@ -1147,14 +1317,17 @@ public sealed class MicroBiomesPass : StructurePass
                 double angle = (double)k / 3.0 * 2.0 + 0.57075;
                 MicroRoot(result, angle, layer._random.Next(40, 60), (x, y) =>
                 {
+                    if (layer is MahoganyField && (x < border || x >= layer._settings.Width - border))
+                    {
+                        fits = false;
+                        return;
+                    }
                     if (layer.Cell(x, y).HasTile && layer.Cell(x, y).TileType is (21 or 467 or 226 or 237)) return;
                     if (layer.Cell(x, y).WallType is 87) return;
                     MicroSetTile(x, y, 383, true);
                 });
             }
-            layer.PlaceStructureChest(result.X + 3, result.Y - 1, layer._random.Next(4) != 0 ? MicroJungleItem() : 0, 10);
-            RegisterMicroArea(origin, new Rectangle(result.X - 30, result.Y - 30, 60, 60), 0, true, StructureType.MahoganyTree);
-            return true;
+            return fits;
         }
 
         internal bool PlaceMicroMiningExplosives(Point origin)
@@ -1244,28 +1417,97 @@ public sealed class MicroBiomesPass : StructurePass
             return true;
         }
 
-        private enum MicroSearch { Solid, Sand, AirColumn, SolidFloor, Ceiling }
+        // 地面需要六列同时为实。任一列断开时，直到该列下次命中之前的行都不可能落地。
+        private bool FindMahoganySite(Point origin, out MahoganySite site)
+        {
+            const int margin = 10;
+            int x = origin.X - MahoganyFloorOffset;
+            int y = Math.Max(margin, origin.Y);
+            int bottom = Math.Min(layer._settings.Height - margin, origin.Y + MahoganyFloorDepth);
+            int floor = -1;
+            int right = x + MahoganyFloorWidth;
+            int col = x;
+            if (x < margin || right > layer._settings.Width - margin) bottom = y;
+            while (y < bottom)
+            {
+                ReadOnlySpan<TileSnapshot> column = layer.ReadStoneColumn(col, y, bottom - y);
+                int skip = 0;
+                foreach (ref readonly TileSnapshot tile in column)
+                {
+                    if (tile.HasTile && layer.LateSolid(tile.TileType)) break;
+                    skip++;
+                }
+                y += skip;
+                if (skip == column.Length) continue;
+                int knownSolid = col;
+                for (col = x; col < right; col++)
+                {
+                    if (col == knownSolid) continue;
+                    ref readonly TileSnapshot next = ref layer.Cell(col, y);
+                    if (!next.HasTile || !layer.LateSolid(next.TileType)) break;
+                }
+                if (col < right)
+                {
+                    // 失败列在本行必空，下一页段从下一行开始，不重复探测同一格。
+                    y++;
+                    continue;
+                }
+                floor = y;
+                break;
+            }
+
+            // 逐页向上，只找比当前顶面更近的实格。净高不足不能越过它继续找。
+            int ceiling = -1;
+            int start = floor - MahoganyCeilingOffset;
+            int end = Math.Max(margin, start - MahoganyCeilingDepth);
+            while (start >= end && ceiling < 0)
+            {
+                int top = Math.Max(end, start - layer._rowIndex[start].Cell);
+                for (col = x; col < right && floor - ceiling >= MahoganyClearance; col++)
+                {
+                    int first = Math.Max(top, ceiling + 1);
+                    if (first > start) break;
+                    ReadOnlySpan<TileSnapshot> column = layer.ReadStoneColumn(col, first, start - first + 1);
+                    for (int i = column.Length - 1; i >= 0; i--)
+                    {
+                        ref readonly TileSnapshot tile = ref column[i];
+                        if (!tile.HasTile || !layer.LateSolid(tile.TileType)) continue;
+                        ceiling = first + i;
+                        break;
+                    }
+                }
+                start = top - 1;
+            }
+            site = new MahoganySite(new Point(x, floor), new Point(x, ceiling));
+            return ceiling >= 0 && floor - ceiling >= MahoganyClearance;
+        }
+
+        private enum MicroSearch { Solid, Sand, AirColumn }
 
         private bool FindMicro(Point origin, int dx, int dy, int distance, MicroSearch condition, out Point result)
         {
             result = new Point(int.MaxValue, int.MaxValue);
+            bool air = condition == MicroSearch.AirColumn;
+            bool sand = condition == MicroSearch.Sand;
+            int margin = sand ? 0 : 10;
+            int right = layer._settings.Width - margin, bottom = layer._settings.Height - margin;
+            int length = air ? 50 : 1;
             for (int step = 0; step < distance; step++)
             {
                 int x = origin.X + step * dx, y = origin.Y + step * dy;
-                bool any = false, all = true;
-                int width = condition is MicroSearch.SolidFloor or MicroSearch.Ceiling ? 6 : 1;
-                int height = condition == MicroSearch.AirColumn ? 50 : 1;
-                for (int col = x; col < x + width; col++)
-                    for (int row = y; row < y + height; row++)
+                bool hit = false;
+                for (int offset = 0; offset < length; offset++)
+                {
+                    int col = air ? x : x + offset, row = air ? y + offset : y;
+                    hit = col >= margin && row >= margin && col < right && row < bottom;
+                    if (hit)
                     {
-                        bool valid = col >= 10 && row >= 10 && col < layer._settings.Width - 10 && row < layer._settings.Height - 10;
-                        if (condition == MicroSearch.Sand)
-                            valid = (uint)col < layer._settings.Width && (uint)row < layer._settings.Height && layer.Cell(col, row).HasTile && layer.Cell(col, row).TileType == 53;
-                        else valid = valid && layer.Cell(col, row).HasTile && layer.LateSolid(layer.Cell(col, row).TileType);
-                        any |= valid;
-                        all &= valid;
+                        ref readonly TileSnapshot tile = ref layer.Cell(col, row);
+                        hit = tile.HasTile && (sand ? tile.TileType == TileID.Sand : layer.LateSolid(tile.TileType));
                     }
-                if (condition == MicroSearch.SolidFloor ? all : condition == MicroSearch.AirColumn ? !any : any)
+                    if (hit) break;
+                }
+                if (hit != air)
                 {
                     result = new Point(x, y);
                     break;
@@ -1325,15 +1567,35 @@ public sealed class MicroBiomesPass : StructurePass
             }
         }
 
-        private void ScanMicroMaterials(Point start, Dictionary<ushort, int> counts, ReadOnlySpan<ushort> kinds)
+        private struct MicroMaterials
         {
-            foreach (ushort kind in kinds) counts[kind] = 0;
-            for (int x = start.X; x < start.X + 50; x++)
-                for (int y = start.Y; y < start.Y + 50; y++)
+            internal int DirtAndStone, Mud, JungleGrass, Snow, Hive;
+        }
+
+        private MicroMaterials ScanMicroMaterials(Point center)
+        {
+            const int radius = 25;
+            MicroMaterials counts = default;
+            int bottom = center.Y + radius;
+            for (int x = center.X - radius; x < center.X + radius; x++)
+            for (int y = center.Y - radius; y < bottom;)
+            {
+                ReadOnlySpan<TileSnapshot> column = layer.ReadStoneColumn(x, y, bottom - y);
+                y += column.Length;
+                foreach (ref readonly TileSnapshot tile in column)
                 {
-                    ref TileSnapshot tile = ref layer.Cell(x, y);
-                    if (tile.HasTile && counts.TryGetValue(tile.TileType, out int count)) counts[tile.TileType] = count + 1;
+                    if (!tile.HasTile) continue;
+                    switch (tile.TileType)
+                    {
+                        case TileID.Dirt or TileID.Stone: counts.DirtAndStone++; break;
+                        case TileID.Mud: counts.Mud++; break;
+                        case TileID.JungleGrass: counts.JungleGrass++; break;
+                        case TileID.SnowBlock: counts.Snow++; break;
+                        case TileID.Hive: counts.Hive++; break;
+                    }
                 }
+            }
+            return counts;
         }
 
         private void MicroOreRunner(Point origin, double vx, HashSet<Point> output, Action<int, int> visit)
@@ -1427,19 +1689,9 @@ public sealed class MicroBiomesPass : StructurePass
 
         internal bool PlaceMicroThinIce(Point origin)
         {
-            Dictionary<ushort, int> dictionary = new();
-            ScanMicroMaterials(new Point(origin.X - 25, origin.Y - 25), dictionary, [0, 59, 147, 1, 225]);
-            int num = dictionary[0] + dictionary[1];
-            int num2 = dictionary[59];
-            int num3 = dictionary[147];
-            if (dictionary[225] > 0)
-            {
+            MicroMaterials materials = ScanMicroMaterials(origin);
+            if (materials.Hive > 0 || materials.Snow <= materials.Mud || materials.Snow <= materials.DirtAndStone)
                 return false;
-            }
-            if (num3 <= num2 || num3 <= num)
-            {
-                return false;
-            }
             layer._structureBounds = new Rectangle(origin.X, origin.Y, 1, 1);
             int num4 = 0;
             for (int num5 = layer._random.Next(10, 15); num5 > 5; num5--)
@@ -1476,14 +1728,19 @@ public sealed class MicroBiomesPass : StructurePass
             bool valid = area.Left >= 0 && area.Top >= 0 && area.Right < layer._settings.Width && area.Bottom < layer._settings.Height && search.Left >= 0 && search.Top >= 0 && search.Right <= layer._settings.Width && search.Bottom <= layer._settings.Height;
             foreach (Rectangle occupied in Protected)
                 if (occupied.IntersectsWith(search)) { valid = false; break; }
+            ReadOnlySpan<bool> allowed = layer.Micro._microTiles.PlacementTiles;
             for (int x = search.Left; valid && x < search.Right; x++)
-                for (int y = search.Top; valid && y < search.Bottom; y++)
+            for (int y = search.Top; valid && y < search.Bottom;)
+            {
+                ReadOnlySpan<TileSnapshot> column = layer.ReadStoneColumn(x, y, search.Bottom - y);
+                y += column.Length;
+                foreach (ref readonly TileSnapshot tile in column)
                 {
-                    TileSnapshot tile = layer.Cell(x, y);
                     if (!tile.HasTile) continue;
-                    bool allowed = tile.TileType is 21 or 467 && chestOverride.HasValue ? chestOverride.Value : layer.Micro._microTiles.PlacementTiles[tile.TileType];
-                    valid = allowed;
+                    valid = tile.TileType is 21 or 467 && chestOverride.HasValue ? chestOverride.Value : allowed[tile.TileType];
+                    if (!valid) break;
                 }
+            }
             return valid;
         }
 
@@ -1510,7 +1767,7 @@ public sealed class MicroBiomesPass : StructurePass
         private void MicroSetTile(int x, int y, ushort type, bool frame)
         {
             ref TileSnapshot tile = ref layer.StructureTile(x, y);
-            // Actions.SetTile 保留线、制动器和两种帧变体；液体的 SkipLiquid 位亦未列入 Clear 的掩码处理。
+            // Actions.SetTile保留线、制动器和两种帧变体；液体的SkipLiquid位亦未列入Clear的掩码处理。
             tile = new TileSnapshot
             {
                 HasTile = true,
@@ -2133,8 +2390,9 @@ public sealed class MicroBiomesPass : StructurePass
 
                 // 建图抑制掉落实体时，双格宝石堆仍会抽取掉落数量。
                 if (frame is >= 684 and <= 898 && (frame - 684) % 36 <= 34) layer._random.Next(1, 4);
-                for (int col = left - 1; col <= left + 2; col++)
-                    for (int row = y - 1; row <= y + 1; row++) MicroFrame(col, row, row == y && (col == left || col == left + 1));
+                // Check2x1分别刷新两个中心，重叠两列的第二次访问不能合并。
+                layer.FramePileSquare(left, y);
+                layer.FramePileSquare(left + 1, y);
             }
         }
 
@@ -2229,7 +2487,7 @@ public sealed class MicroBiomesPass : StructurePass
                 if (hive && !flooded)
                 {
                     long globalX = checked(layer._geometry.GetChunkStartX(new ChunkCoord(layer._firstChunk, 0)) + left);
-                    // 31×31 蜂巢在两列两行内测湿，下一行的液面需高于格内第 7.5 像素。
+                    // 31×31蜂巢在两列两行内测湿，下一行的液面需高于格内第7.5像素。
                     bool wet = false;
                     ushort liquid = default;
                     for (int col = left; !wet && col < left + 2; col++)
@@ -2246,6 +2504,10 @@ public sealed class MicroBiomesPass : StructurePass
                     }
                     layer.Micro.MicroProjectiles.Add(new(new GlobalTilePosition(globalX, top), wet, liquid, true));
                 }
+                // CheckSuper在掉落及投射物处理后刷新整个蜂巢和一格外沿，淹没破坏也要刷新。
+                if (hive)
+                    for (int col = left - 1; col <= left + width; col++)
+                        for (int row = top - 1; row <= top + 2; row++) layer.SmoothFrame(col, row);
             }
         }
 
@@ -2257,7 +2519,7 @@ public sealed class MicroBiomesPass : StructurePass
             TileSnapshot below = layer.Cell(x, y + 1);
             if (below.HasTile && below.TileType == 10 && below.FrameY is >= 594 and <= 646 && below.FrameX < 54) return;
             ushort type = tile.TileType;
-            // 仅重放 KillTile_MakeTileDust 中使用 genRand 的材质判定。其他碎屑属性由客户端随机源产生。
+            // 仅重放KillTile_MakeTileDust中使用genRand的材质判定。其他碎屑属性由客户端随机源产生。
             int choices = type switch
             {
                 >= 583 and <= 589 or 634 => 10,
@@ -2298,7 +2560,7 @@ public sealed class MicroBiomesPass : StructurePass
                     int col = x + dx, row = y + dy;
                     if (!layer.Cell(col, row).HasTile || layer._random.Next(2) != 0 || layer.Cell(col, row).TileType != 57 || MicroSolidTile(col, row + 1)) continue;
                     ExcavateMicroTrack(col, row);
-                    // 10×10 灰烬弹的湿碰撞盒只覆盖源格，底边位于格内第 11 像素。
+                    // 10×10灰烬弹的湿碰撞盒只覆盖源格，底边位于格内第11像素。
                     TileSnapshot source = layer.Cell(col, row);
                     bool wet = source.LiquidAmount > 80;
                     if (source.LiquidAmount == 0 && source.HasTile && source.Slope != 0)

@@ -13,34 +13,34 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// </summary>
 public sealed class GemCavesPass : StructurePass
 {
-    /// <summary>原版：maxTilesX * 0.003，大世界 25 个。</summary>
+    /// <summary>原版：maxTilesX * 0.003，大世界25个。</summary>
     private const int GemCaveCount = 25;
 
-    /// <summary>单条带的 BFS 访问上限，防止一条连通洞穴吃满整个 chunk 的预算。</summary>
+    /// <summary>单条带的BFS访问上限，防止一条连通洞穴吃满整个chunk的预算。</summary>
     private const int MaxVisitedCells = 1800;
 
-    /// <summary>单条带最多装饰多少个空腔格：原版 maxTileCount = 300，留一倍余量。</summary>
+    /// <summary>单条带最多装饰多少个空腔格：原版maxTileCount = 300，留一倍余量。</summary>
     private const int MaxCaveCells = 600;
 
-    /// <summary>原版 y 上界 maxTilesY-230。</summary>
+    /// <summary>原版y上界maxTilesY-230。</summary>
     private const int BottomMargin = 230;
 
-    /// <summary>原版 y 下界相对 rockLayer 的偏移。</summary>
+    /// <summary>原版y下界相对rockLayer的偏移。</summary>
     private const int RockLayerOffset = 30;
 
     /// <summary>178 = 宝石簇（贴图按样式 = 宝石序号切）。</summary>
     private const ushort GemClusterTile = 178;
 
-    /// <summary>宝石墙基址：原版 559 行 tile.wall = 48 + randGem()。</summary>
+    /// <summary>宝石墙基址：tile.wall = 48 + randGem()。</summary>
     private const int GemWallBase = 48;
 
-    /// <summary>矿化后 1/20 才出真宝石，其余写成石头（原版 randGemTile）。</summary>
+    /// <summary>矿化后1/20才出真宝石，其余写成石头（原版randGemTile）。</summary>
     private const int GemTileOneIn = 20;
 
-    /// <summary>原版 Spread.Gem 的"可成矿"白名单（Gemmable，824-831）。</summary>
+    /// <summary>Spread.Gem的"可成矿"白名单（Gemmable）。</summary>
     private static readonly ushort[] GemmableTiles = { 0, 1, 40, 59, 60, 70, 147, 161 };
 
-    /// <summary>原版 randGemTile 的 0..5 到图格 id 的映射。</summary>
+    /// <summary>原版randGemTile的0..5到图格id的映射。</summary>
     private static readonly ushort[] GemTiles = { 67, 66, 63, 65, 64, 68 };
 
     private const int SaltColumn = 10901;
@@ -124,8 +124,8 @@ public sealed class GemCavesPass : StructurePass
     }
 
     /// <summary>
-    /// 对应 gemCave 的掩码摇法：先必亮一种，再对 6 种各掷 1/6。
-    /// 用 band 派生的哈希代替 genRand，使同一条带在任何 chunk 上得到同一套宝石。
+    /// 对应gemCave的掩码摇法：先必亮一种，再对6种各掷1/6。
+    /// 用band派生的哈希代替genRand，使同一条带在任何chunk上得到同一套宝石。
     /// </summary>
     private static bool[] BuildGemMask(ChunkGenContext ctx, long band)
     {
@@ -143,7 +143,7 @@ public sealed class GemCavesPass : StructurePass
         return mask;
     }
 
-    /// <summary>掩码里随机取一种点亮的宝石；掩码全灭时退回第 0 种（BuildGemMask 保证至少一种）。</summary>
+    /// <summary>掩码里随机取一种点亮的宝石；掩码全灭时退回第0种（BuildGemMask保证至少一种）。</summary>
     private static int PickGem(ChunkGenContext ctx, long band, bool[] gemMask, int salt)
     {
         int pick = ctx.HashRange(band, salt, 0, GemTiles.Length);
@@ -164,7 +164,7 @@ public sealed class GemCavesPass : StructurePass
     }
 
     /// <summary>
-    /// 对应 Spread.Gem 的 BFS：洞内空腔刷宝石墙（半概率加一颗宝石簇），
+    /// 对应Spread.Gem的BFS：洞内空腔刷宝石墙（半概率加一颗宝石簇），
     /// 撞到实心面则把可成矿的格同上下左右一起矿化。
     /// </summary>
     private static void PaintGemCave(ChunkGenContext ctx, int startLocalX, int startLocalY, long band, bool[] gemMask)
@@ -205,7 +205,7 @@ public sealed class GemCavesPass : StructurePass
 
             caveCells++;
 
-            // 原版 558：洞内先铺宝石墙；559-562 半概率再放宝石簇。
+            // 洞内先铺宝石墙；再以半概率放宝石簇。
             tile.WallType = (ushort)(GemWallBase + PickGem(ctx, band, gemMask, SaltWallGem));
             if (ctx.HashRange(band, SaltClusterStyle + caveCells, 0, 2) == 0)
             {
@@ -255,7 +255,7 @@ public sealed class GemCavesPass : StructurePass
         ctx.Chunk[x, y] = tile;
     }
 
-    /// <summary>原版 randGemTile：1/20 出宝石，否则写成 1 号石头。</summary>
+    /// <summary>原版randGemTile：1/20出宝石，否则写成1号石头。</summary>
     private static ushort RollGemTile(ChunkGenContext ctx, long band, bool[] gemMask)
     {
         int roll = ctx.HashRange(band, SaltTileGem, 0, GemTileOneIn);

@@ -14,9 +14,9 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
-/// 接入原版 F7 诊断显示流程，并在无限世界中追加窗口、chunk 与阈值调试叠加层。
-/// 文本信息复用原版 Debug Stuff 的 UI 槽位，世界可视化则挂到世界渲染层。
-/// 在原版诊断显示开启时按一次 F7+C 可切换本模组叠加层。
+/// 接入原版F7诊断显示流程，并在无限世界中追加窗口、chunk与阈值调试叠加层。
+/// 文本信息复用原版Debug Stuff的UI槽位，世界可视化则挂到世界渲染层。
+/// 在原版诊断显示开启时按一次F7+C可切换本模组叠加层。
 /// </summary>
 public sealed class InfiniteWorldDebugOverlaySystem : ModSystem
 {

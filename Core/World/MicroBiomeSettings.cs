@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -5,7 +6,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal interface IMicroBiomeTileRules
 {
-    IReadOnlyList<bool> PlacementTiles { get; }
+    ReadOnlySpan<bool> PlacementTiles { get; }
     IReadOnlyList<bool> ContainerTiles { get; }
     IReadOnlyList<bool> DungeonTiles { get; }
     IReadOnlyList<bool> HammerProtected { get; }

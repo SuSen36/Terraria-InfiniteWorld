@@ -5,17 +5,17 @@ using Terraria.ID;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 
 /// <summary>
-/// 原版 <c>WorldGen.ShroomPatch</c> 的 chunk 版本。
+/// 原版 <c>WorldGen.ShroomPatch</c> 的chunk版本。
 ///
 /// 逐段对齐：
-///   num  = rand(80,100) * scale，每步 num -= rand(0,3)；
-///   num2 = rand(20,26) * scale，每步 num2 -= 1；
-///   起点 pos = (i, j - num2 * 0.3)，方向 dir = (rand(-100,101)*0.005, rand(-200,-100)*0.005)；
-///   每步在 [pos ± num * 0.5] 内按垂直压扁 2.3 倍的椭圆判定：
-///     hypot(dx, dy*2.3) &lt; r * 0.8  且该格有岩浆 → 清空液体；
-///     hypot &lt; r * 0.2 且位于 pos 上方        → 挖空，已有墙则改成蘑菇墙(80)；
-///     否则 hypot &lt; r * 0.4 * (0.95..1.05)     → 填泥(59)，同样把墙改成 80；
-///   随后推进 pos，dir.X 与 dir.Y 都 clamp 到 ±0.5（Y 一直向上）。
+///   num  = rand(80,100) * scale，每步num -= rand(0,3)；
+///   num2 = rand(20,26) * scale，每步num2 -= 1；
+///   起点pos = (i, j - num2 * 0.3)，方向dir = (rand(-100,101)*0.005, rand(-200,-100)*0.005)；
+///   每步在 [pos ± num * 0.5] 内按垂直压扁2.3倍的椭圆判定：
+///     hypot(dx, dy*2.3) &lt; r * 0.8且该格有岩浆 → 清空液体；
+///     hypot &lt; r * 0.2且位于pos上方        → 挖空，已有墙则改成蘑菇墙(80)；
+///     否则hypot &lt; r * 0.4 * (0.95..1.05)     → 填泥(59)，同样把墙改成80；
+///   随后推进pos，dir.X与dir.Y都clamp到 ±0.5（Y一直向上）。
 ///
 /// scale = Main.maxTilesX / 4200，与原版一致；世界尺寸变化时蘑菇地按比例放大。
 /// </summary>

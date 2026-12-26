@@ -41,7 +41,7 @@ public sealed class ShimmerPass : ChunkGenPass
             Rectangle bounds = Rectangle.FromLTRB(Math.Max(0, fallbackMinX - OpeningReach), 0,
                 Math.Min(width, fallbackMaxX + OpeningReach), layer._settings.Height);
 
-            // BindSites 会重建随机流。沿用本层创建时的种子，第一次抽样仍是中心 Y。
+            // BindSites会重建随机流。沿用本层创建时的种子，第一次抽样仍是中心Y。
             layer.BindSites([new PassLayer.Site(bounds, layer._region._regionSeed, Draw)]);
 
             void Draw()
@@ -833,7 +833,7 @@ public sealed class ShimmerPass : ChunkGenPass
                 if (!segment.HasTile || !inputLayer._settings.StructureRules.IsFrameImportant(segment.TileType)) inputLayer.Frame(col, row);
                 else if (segment.TileType is >= 583 and <= 589 && segment.TileFrameNumber < 3)
                 {
-                    // RangeFrame 的 CheckTreeWithSettings 以已保存的 frameNumber 重选连枝和根部的帧。
+                    // RangeFrame的CheckTreeWithSettings以已保存的frameNumber重选连枝和根部的帧。
                     int fx = segment.FrameX, fy = segment.FrameY;
                     bool fork = fx == 88 && fy is >= 0 and <= 44 || fx == 66 && fy is >= 66 and <= 130 ||
                         fx == 110 && fy is >= 66 and <= 110 || fx == 132 && fy is >= 0 and <= 176;

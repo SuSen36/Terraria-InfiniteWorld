@@ -4,16 +4,15 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 追踪哪些 chunk 坐标对应的数据已被修改（脏），需要在下次保存时写入磁盘。
+/// 追踪哪些chunk坐标对应的数据已被修改（脏），需要在下次保存时写入磁盘。
 /// </summary>
 public sealed class DirtyChunkTracker
 {
     private readonly HashSet<ChunkCoord> _dirtyChunks = [];
 
-    /// <summary>当前所有脏 chunk 坐标的只读集合。</summary>
+    /// <summary>当前所有脏chunk坐标的只读集合。</summary>
     public IReadOnlyCollection<ChunkCoord> DirtyChunks => _dirtyChunks;
 
-    /// <summary>将指定坐标标记为脏。</summary>
     public void MarkDirty(ChunkCoord coord)
     {
         _dirtyChunks.Add(coord);
@@ -25,7 +24,6 @@ public sealed class DirtyChunkTracker
         _dirtyChunks.Remove(coord);
     }
 
-    /// <summary>检查指定坐标是否为脏。</summary>
     public bool IsDirty(ChunkCoord coord)
     {
         return _dirtyChunks.Contains(coord);

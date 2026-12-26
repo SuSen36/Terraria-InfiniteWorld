@@ -53,7 +53,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private void RefreshTownRoster(ActiveWindow window)
 	{
-		// 区块出窗前已完成捕获。入窗的旧快照不再有效，即使原 NPC 刚刚死亡或搬迁。
+		// 区块出窗前已完成捕获。入窗的旧快照不再有效，即使原NPC刚刚死亡或搬迁。
 		if (_rosterWindow != window && _store is TwldChunkStore store)
 		{
 			List<TwldChunkStore.TownNpcSnapshot> snapshots = new();
@@ -79,7 +79,7 @@ public sealed partial class InfiniteWorldSystem
 		foreach (Resident resident in _storedResidents)
 			_residentsByType.TryAdd(resident.Type, resident);
 
-		// 回窗可能改变 NPC 槽位顺序，但不应因此重发名册。
+		// 回窗可能改变NPC槽位顺序，但不应因此重发名册。
 		bool changed = _residentsByType.Count != _townRoster.Length;
 		for (int i = 0; !changed && i < _townRoster.Length; i++)
 		{
@@ -138,7 +138,7 @@ public sealed partial class InfiniteWorldSystem
 		foreach (Resident resident in residents)
 		{
 			if (!ContentSamples.NpcsByNetId.TryGetValue(resident.Type, out NPC? sample) || sample.ModNPC?.TownNPCStayingHomeless == true) continue;
-			// 变体只用于查询头像，不能改写共享样本，也不向 Main.npc 插入占位实体。
+			// 变体只用于查询头像，不能改写共享样本，也不向Main.npc插入占位实体。
 			NPC profile = (NPC)sample.Clone();
 			profile.townNpcVariationIndex = resident.Variation;
 			profile.GivenName = resident.GivenName;
@@ -162,7 +162,7 @@ public sealed partial class InfiniteWorldSystem
 			_visibleHeads.Clear();
 			int top = 174 + EquipmentOffset(null);
 			float pitch = 56f * Main.inventoryScale;
-			// 原版首格是住房查询。补充图标沿用同一网格，但不注册没有 whoAmI 的住房操作或手柄焦点。
+			// 原版首格是住房查询。补充图标沿用同一网格，但不注册没有whoAmI的住房操作或手柄焦点。
 			int rows = Math.Max(1, (int)Math.Ceiling((Main.screenHeight - 80 - top + 1) / pitch));
 			int index = 1 + drawn.Count;
 			foreach (ResidentIcon icon in _residentIcons)

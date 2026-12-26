@@ -13,7 +13,7 @@ public sealed class WeedsPass : ChunkGenPass
     private const int WeedsSalt = 0x5744;
     private const int PumpkinTop = 50;
 
-    // LatePassIndex 的地表组还包含树叶，命中后仍须检查当前材质。
+    // LatePassIndex的地表组还包含树叶，命中后仍须检查当前材质。
     private const int SurfaceGroup = 0;
     private const int CorruptGroup = 3;
     private const int CrimsonGroup = 4;
@@ -145,7 +145,7 @@ public sealed class WeedsPass : ChunkGenPass
                 for (int y = top; y < end; y++) input.ObserveLatePass(late, globalX, y, in tiles[index++], initial: true);
                 continue;
             }
-            // 首次物化的列与后续改格共用分类规则。每个连续段只更新一次位图，不跨字或跨 owner。
+            // 首次物化的列与后续改格共用分类规则。每个连续段只更新一次位图，不跨字或跨owner。
             int x = localLeft + dx;
             int start = top;
             uint previous = 0;

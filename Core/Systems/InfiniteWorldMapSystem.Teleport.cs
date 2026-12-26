@@ -29,7 +29,7 @@ public sealed partial class InfiniteWorldMapSystem
 		if (Volatile.Read(ref _pendingMapTeleport) != null && Main.netMode == NetmodeID.MultiplayerClient && player == Main.LocalPlayer)
 			Interlocked.Exchange(ref _pendingMapTeleport, null);
 
-		// 晶塔先关闭地图再传送，因此以本轮有效点击为准，而不是读取 mapFullscreen。
+		// 晶塔先关闭地图再传送，因此以本轮有效点击为准，而不是读取mapFullscreen。
 		bool fromMapClick = _fullscreenClickActive && Main.netMode == NetmodeID.SinglePlayer && player == Main.LocalPlayer;
 		Vector2 previousPosition = player.position;
 		orig(player, destination, style, extraInfo);
@@ -42,7 +42,7 @@ public sealed partial class InfiniteWorldMapSystem
 
 	private void OnPylonRequest(On_TeleportPylonsSystem.orig_RequestTeleportation orig, TeleportPylonsSystem self, TeleportPylonInfo info, Player player)
 	{
-		// 原版和 ModPylon 都可能先关图再请求。按本次点击跟踪，不依赖图层内部的调用位置。
+		// 原版和ModPylon都可能先关图再请求。按本次点击跟踪，不依赖图层内部的调用位置。
 		if (_fullscreenClickActive && Main.netMode == NetmodeID.MultiplayerClient && player == Main.LocalPlayer)
 		{
 			Vector2 destination = info.PositionInTiles.ToWorldCoordinates() - new Vector2(0f, player.HeightOffsetBoost);
@@ -78,7 +78,7 @@ public sealed partial class InfiniteWorldMapSystem
 			cases[2].Target!.MatchLdsfld<Main>(nameof(Main.player)));
 		if (found)
 		{
-			// TeleportEntity 的分支 0 是成功广播，分支 1/2 分别是 NPC 和客户端虫洞请求。
+			// TeleportEntity的分支0是成功广播，分支1/2分别是NPC和客户端虫洞请求。
 			Instruction[] apply = il.Body.Instructions.Skip(il.Body.Instructions.IndexOf(cases![0].Target!))
 				.Where(i => i.OpCode != OpCodes.Nop).Take(7).ToArray();
 			Instruction action = il.Body.Instructions.Take(cursor.Index).Last(i => i.OpCode != OpCodes.Nop);

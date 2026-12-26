@@ -18,7 +18,7 @@ namespace TerrariaInfiniteWorld.Core.Systems;
 
 public sealed partial class InfiniteWorldSystem
 {
-	// CheckArenaScore 向左右各走至多120格，FindArenaHitbox 在实体边界外再留50格。
+	// CheckArenaScore向左右各走至多120格，FindArenaHitbox在实体边界外再留50格。
 	private const int LaneReach = 120;
 	private const int ArenaPadding = 50 * EntityTilePixels;
 	private const int ArmyIcon = 3;
@@ -225,7 +225,7 @@ public sealed partial class InfiniteWorldSystem
 		On_DD2Event.ClearAllTowersInGame += ClearArmyTowers;
 		On_DD2Event.WipeEntities += WipeArmy;
 		On_DD2Event.ReportEventProgress += orig => { if (_armies.Count == 0) orig(); };
-		// GetInvasionStatus 在部分波次还会清理复活点，界面只能读取原版已结算的进度。
+		// GetInvasionStatus在部分波次还会清理复活点，界面只能读取原版已结算的进度。
 		On_Main.ReportInvasionProgress += (orig, current, maximum, icon, wave) =>
 		{
 			if (icon == ArmyIcon && _activeArmy != null)
@@ -236,7 +236,7 @@ public sealed partial class InfiniteWorldSystem
 			}
 			else orig(current, maximum, icon, wave);
 		};
-		// 原版这几处直接枚举 Main.npc，不经 AnyNPCs/FindFirstNPC。仅过滤其水晶、传送门比较，绝不暂时释放 NPC 槽。
+		// 原版这几处直接枚举Main.npc，不经AnyNPCs/FindFirstNPC。仅过滤其水晶、传送门比较，绝不暂时释放NPC槽。
 		IL_NPC.VanillaAI_Inner += FilterArmyReferences;
 		IL_NPC.AI_110_Betsy += FilterArmyReferences;
 		IL_DD2Event.StartVictoryScene += FilterArmyReferences;

@@ -143,7 +143,7 @@ public sealed class BuriedChestsPass : StructurePass
                     {
                         (int x, int y, int seed) = Candidate((slot, count, retry, salt), range);
                         layer.SelectEventColumn(x);
-                        // 母本 CaveHouseBiome.Place 在扫描前以 InWorld(origin, 10) 拒绝候选；hive 本身不裁剪。
+                        // 母本CaveHouseBiome.Place在扫描前以InWorld(origin, 10) 拒绝候选；hive本身不裁剪。
                         bool free = (band != 0 || !layer.OceanDepths(x, y)) &&
                             x >= CaveHouseOriginMargin && x < settings.Width - CaveHouseOriginMargin &&
                             y >= CaveHouseOriginMargin && y < settings.Height - CaveHouseOriginMargin;
@@ -748,7 +748,7 @@ public sealed class BuriedChestsPass : StructurePass
         if (!valid)
         {
             house._destroyObject = true;
-            // Check3x2 的移除遍历包含地基行。Check2xX 按行遍历，其余类型按列遍历。
+            // Check3x2的移除遍历包含地基行。Check2xX按行遍历，其余类型按列遍历。
             int rows = width == 3 && height == 2 ? 3 : height;
             for (int index = 0; index < width * rows; index++)
             {
@@ -756,7 +756,7 @@ public sealed class BuriedChestsPass : StructurePass
                 int row = top + (statue ? index / width : index % rows);
                 ref TileSnapshot tile = ref house.Cell(col, row);
                 if (!tile.HasTile || tile.TileType != part.TileType) continue;
-                // KillTile_MakeTileDust 在专服上也为吊灯的十次碎屑选择各抽一次 genRand。
+                // KillTile_MakeTileDust在专服上也为吊灯的十次碎屑选择各抽一次genRand。
                 if (hanging)
                     for (int dust = 0; dust < 10; dust++) house._random.Next(2);
                 house.Cell(col, row, true);

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.Audio;
 using Terraria.DataStructures;
 using Terraria.GameContent;
 using Terraria.GameContent.Tile_Entities;
@@ -28,6 +29,7 @@ public sealed partial class InfiniteWorldSystem
 	private PylonTrip? _localPylonTrip;
 	private uint _pylonSequence;
 	internal bool WaitingForPylon => _localPylonTrip != null;
+	private int PylonTargetMargin => Math.Max(Main.buffScanAreaWidth / 2 + RespawnWindowPaddingTiles, _geometry.Width);
 
 	// 原版先找范围内的晶塔图格，结算时还要能从晶塔列表找到可交互的出发点。
 	internal bool CanUseMapPylons(Player player)
@@ -138,7 +140,11 @@ public sealed partial class InfiniteWorldSystem
 			_localPylonTrip = null;
 			if (action == PylonAction.Arrived)
 			{
-				Main.mapFullscreen = false;
+				if (UsesRemoteWindowState)
+				{
+					Main.mapFullscreen = false;
+					SoundEngine.PlaySound(SoundID.MenuClose);
+				}
 				Main.SetCameraLerp(0f, 0);
 			}
 			else
@@ -247,23 +253,27 @@ public sealed partial class InfiniteWorldSystem
 	{
 		Player player = trip.Player;
 		GlobalTilePosition tile = trip.Marker.Tile;
-		int margin = Math.Max(Main.buffScanAreaWidth / 2 + RespawnWindowPaddingTiles, _geometry.Width);
+		int margin = PylonTargetMargin;
 		InfiniteWorldPlayer peer = player.GetModPlayer<InfiniteWorldPlayer>();
 		PylonAction? result = CheckPylonRequest(trip, peer);
-		if (result == null && !_window!.ContainsGlobalRange(tile.X - margin, tile.X + margin))
+		ActiveWindow before = _window!;
+		if (result == null && !before.ContainsGlobalRange(tile.X - margin, tile.X + margin))
 		{
 			// 索引不是生成许可：既不在活动窗口、又没有已保存区块时，不为陈旧图标生成新地形。
-			if (!_window.ContainsGlobal(tile.X, tile.Y) && _store?.Exists(_geometry.GetChunkCoord(tile.X, tile.Y)) != true)
+			if (!before.ContainsGlobal(tile.X, tile.Y) && _store?.Exists(_geometry.GetChunkCoord(tile.X, tile.Y)) != true)
 				result = PylonAction.Unavailable;
-			else if (!_pendingLayoutSections && unchecked(Main.GameUpdateCount - trip.Started) % PylonRetryTicks == 0)
+			else if (!_pendingLayoutSections && unchecked(Main.GameUpdateCount - trip.Started) % TravelRetryTicks == 0)
 				result = PreparePylonArea(new GlobalRange(tile.X - margin, tile.X + margin), player);
 		}
-		else if (result == null && !_pendingLayoutSections && peer.Handoff.Phase == LayoutPhase.Active && _hardmodeWindow == null)
+
+		// 换窗已刷新晶塔索引。自动回中前按新投影复核出发点，不能让旧位置把目标再移出窗口。
+		if (result == null && before != _window)
+			result = CheckPylonRequest(trip, peer);
+		if (result == null && !_pendingLayoutSections && peer.Handoff.Phase == LayoutPhase.Active && _hardmodeWindow == null &&
+			_window!.ContainsGlobalRange(tile.X - margin, tile.X + margin))
 			result = CheckPylonDestination(trip);
 		return result;
 	}
-
-	private const int PylonRetryTicks = 5;
 
 	private PylonAction? CheckPylonDestination(PylonTrip trip)
 	{
@@ -286,9 +296,16 @@ public sealed partial class InfiniteWorldSystem
 		}
 		else if (Main.netMode == NetmodeID.SinglePlayer || trip.Confirmed)
 		{
-			// 只交给原版；住房、群系、危险、GlobalPylon 与 ModPylon 规则及传送广播保持原样。
+			// 单人按原版地图顺序关图并同步回环；联机请求已由客户端送达，不能再发一次。
 			Vector2 before = player.position;
-			Main.PylonSystem.HandleTeleportRequest(info, player.whoAmI);
+			if (Main.netMode == NetmodeID.SinglePlayer)
+			{
+				Main.mapFullscreen = false;
+				Main.PylonSystem.RequestTeleportation(info, player);
+				SoundEngine.PlaySound(SoundID.MenuClose);
+			}
+			else
+				Main.PylonSystem.HandleTeleportRequest(info, player.whoAmI);
 			result = player.position != before ? PylonAction.Arrived : PylonAction.Rejected;
 		}
 		return result;

@@ -84,13 +84,13 @@ public sealed class ShiniesPass : MaterialPass
             TerrainRegionSettings settings = region.Settings;
             _rows = (settings.Height + ChunkGeometry.DefaultHeight - 1) / ChunkGeometry.DefaultHeight;
             _writes = new List<OreWrite>?[settings.Width / SourceWidth * _rows];
-            // 只采用醉酒世界的逐矿脉选种和双邪恶矿带，不改变 TileRunner 的形状与随机游走。
-            // 母本的普通世界在 Reset 选定各档矿种，只有醉酒世界逐矿脉抽取。
+            // 只采用醉酒世界的逐矿脉选种和双邪恶矿带，不改变TileRunner的形状与随机游走。
+            // 母本的普通世界在Reset选定各档矿种，只有醉酒世界逐矿脉抽取。
             bool allOres = settings.Drunk || settings.AllOreVariants;
             ushort copper = settings.Copper, iron = settings.Iron, silver = settings.Silver, gold = settings.Gold;
             if (!allOres)
             {
-                // 旧存档保留原有 Reset 重放，避免改变未生成区域。
+                // 旧存档保留原有Reset重放，避免改变未生成区域。
                 Random reset = new(settings.Seed);
                 reset.Next(2); // crimsonLeft
                 reset.Next(10, 200); // RandomizeWeather
@@ -134,7 +134,7 @@ public sealed class ShiniesPass : MaterialPass
             List<OreWrite>? current = null;
             int left = 0, topRow = 0;
             // 同一格在两次同矿命中间未被其它矿覆盖时，第二次替换必定无效。
-            // 只记最近 32×32 个槽。坐标冲突覆盖旧记录，不影响后续写入顺序。
+            // 只记最近32×32个槽。坐标冲突覆盖旧记录，不影响后续写入顺序。
             const int side = 32;
             (int X, int Y, ushort Material)[] recent = new (int, int, ushort)[side * side];
             RegionalTileRunner runner = new(settings, random, (x, y, _) =>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.IO;
 using Terraria.ModLoader;
@@ -14,37 +15,47 @@ namespace TerrariaInfiniteWorld.Core.Systems;
 
 internal readonly record struct ReturnPoint(long X, float Offset, float Y)
 {
-	internal static ReturnPoint? Capture(ActiveWindow window, Vector2 bottom)
+	private const int TilePixels = 16;
+
+	internal static ReturnPoint? Capture(ActiveWindow window, Vector2 position)
 	{
-		int x = (int)MathF.Floor(bottom.X / ReturnPortal.TilePixels);
-		int y = (int)MathF.Floor(bottom.Y / ReturnPortal.TilePixels);
+		int x = (int)MathF.Floor(position.X / TilePixels);
+		int y = (int)MathF.Floor(position.Y / TilePixels);
 		ReturnPoint? point = null;
 		if (window.ContainsLocal(x, y))
 		{
-			float offset = bottom.X - x * ReturnPortal.TilePixels;
-			point = new ReturnPoint(window.ToGlobalX(x), offset, bottom.Y);
+			float offset = position.X - x * TilePixels;
+			point = new ReturnPoint(window.ToGlobalX(x), offset, position.Y);
 		}
 		return point;
+	}
+
+	internal bool TryProject(ActiveWindow window, out Vector2 position)
+	{
+		int tileY = (int)MathF.Floor(Y / TilePixels);
+		bool visible = window.ContainsGlobal(X, tileY);
+		position = default;
+		if (visible)
+		{
+			int localX = window.ToLocalX(X);
+			position = new Vector2(localX * TilePixels + Offset, Y);
+		}
+		return visible;
 	}
 }
 
 internal readonly record struct ReturnPortal(ReturnPoint Origin, ReturnPoint Home, long? DepartureLeft = null)
 {
-	internal const int TilePixels = 16;
-	// 原版 PlayerControls 只用一个存在位发送两端，渲染器也用去程端判断是否绘制回程门。
+	// 原版PlayerControls只用一个存在位发送两端，渲染器也用去程端判断是否绘制回程门。
 	internal static readonly Vector2 Hidden = new(-4096f, -4096f);
 
 	internal void Project(Player player, ActiveWindow window)
 	{
-		bool showOrigin = window.ContainsGlobal(Origin.X, (int)(Origin.Y / TilePixels));
-		bool showHome = window.ContainsGlobal(Home.X, (int)(Home.Y / TilePixels));
+		bool showOrigin = Origin.TryProject(window, out Vector2 origin);
+		bool showHome = Home.TryProject(window, out Vector2 home);
 		Vector2? hidden = showOrigin || showHome ? Hidden : null;
-		player.PotionOfReturnOriginalUsePosition = showOrigin
-			? new Vector2(window.ToLocalX(Origin.X) * TilePixels + Origin.Offset, Origin.Y)
-			: hidden;
-		player.PotionOfReturnHomePosition = showHome
-			? new Vector2(window.ToLocalX(Home.X) * TilePixels + Home.Offset, Home.Y)
-			: hidden;
+		player.PotionOfReturnOriginalUsePosition = showOrigin ? origin : hidden;
+		player.PotionOfReturnHomePosition = showHome ? home : hidden;
 	}
 }
 
@@ -57,7 +68,7 @@ internal enum LayoutPhase : byte
 	AwaitingAcknowledgment
 }
 
-// 同一条有序连接只允许一次换列。准备确认绑定发起 tick，投影和完成确认绑定发布版本。
+// 同一条有序连接只允许一次换列。准备确认绑定发起tick，投影和完成确认绑定发布版本。
 internal readonly record struct LayoutHandoff(LayoutPhase Phase, uint Started, long Revision)
 {
 	// 仅引用发布前的共享布局，其他段继续换列时仍可解释这个连接已经发出的旧坐标。
@@ -106,6 +117,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 	private ulong _nextRestoreRequest;
 	private InfiniteWorldPlayerSyncState _restoreResult;
 	private long _restoreRevision;
+	private ReturnPoint? _lastDeath;
 
 	internal bool AwaitingRestoreAck { get; set; }
 	internal InfiniteWorldPlayerSyncState? JoinTarget { get; set; }
@@ -116,6 +128,8 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 
 	internal RespawnDestination? PreparedRespawn { get; set; }
 	internal ReturnPortal? Portal { get; set; }
+	internal ReturnPoint? GravePoint { get; set; }
+	internal GraveTrip? GraveTransfer { get; set; }
 	internal (uint Id, ReturnPoint Origin, RespawnDestination? Result)? PotionTransfer { get; set; }
 	internal RespawnRequest? PendingRespawn { get; set; }
 	internal LayoutHandoff Handoff { get; set; }
@@ -128,10 +142,13 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		JoinTarget = null;
 		JoinPlaced = false;
 		_enteredWorld = false;
+		_lastDeath = null;
 		PreparedRespawn = null;
 		Handoff = default;
 		JoinStarted = 0;
 		PotionTransfer = null;
+		GravePoint = null;
+		GraveTransfer = null;
 		Portal = null;
 		PendingRespawn = null;
 		LastRespawnSectionRequest = null;
@@ -260,6 +277,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 
 	public override void PlayerDisconnect()
 	{
+		_lastDeath = null;
 		_netState = default;
 		PendingRespawn = null;
 		PreparedRespawn = null;
@@ -268,9 +286,14 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 
 	public override void OnEnterWorld()
 	{
-		// tML 在本机发出 PlayerSpawn 并完成临时落点后才调用这里。WorldData 可能更早到达。
+		// tML在本机发出PlayerSpawn并完成临时落点后才调用这里。WorldData可能更早到达。
 		_enteredWorld = true;
+		if (_lastDeath.HasValue)
+			Player.showLastDeath = false;
+		_lastDeath = null;
 		PotionTransfer = null;
+		GravePoint = null;
+		GraveTransfer = null;
 		Portal = null;
 		_restoredPosition = Player.dead;
 		_requestedServerRestore = false;
@@ -279,6 +302,29 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		PreparedRespawn = null;
 		PendingRespawn = null;
 		LastRespawnSectionRequest = null;
+	}
+
+	public override void Kill(double damage, int hitDirection, bool pvp, PlayerDeathReason damageSource)
+	{
+		// KillMe已记录死亡瞬间的中心；不能用重生后的玩家位置，也不能复用会被药水消耗的GravePoint。
+		_lastDeath = null;
+		if (Player.showLastDeath && ModContent.GetInstance<InfiniteWorldSystem>().TryGetCurrentLayout(out ActiveWindow window))
+		{
+			_lastDeath = ReturnPoint.Capture(window, Player.lastDeathPostion);
+			Player.showLastDeath = _lastDeath.HasValue;
+		}
+	}
+
+	internal void ProjectWorldPoints(ActiveWindow window)
+	{
+		Portal?.Project(Player, window);
+		if (_lastDeath is ReturnPoint point)
+		{
+			// 离窗只隐藏原版标记，保留全局真值和原版死亡时间。
+			Player.showLastDeath = point.TryProject(window, out Vector2 center);
+			if (Player.showLastDeath)
+				Player.lastDeathPostion = center;
+		}
 	}
 
 	public override void UpdateDead()
@@ -294,7 +340,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 			_restoreResult = default;
 		}
 
-		// tML 在原版扣减计时器之前调用这里。提前预热，不修改计时器，也不替原版触发复活。
+		// tML在原版扣减计时器之前调用这里。提前预热，不修改计时器，也不替原版触发复活。
 		if (_enteredWorld && Main.netMode == NetmodeID.MultiplayerClient && Player.whoAmI == Main.myPlayer &&
 			Player.difficulty != PlayerDifficultyID.Hardcore && !Player.ghost)
 		{

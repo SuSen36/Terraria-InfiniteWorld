@@ -36,14 +36,14 @@ public sealed partial class InfiniteWorldSystem
 				Tile tile = Main.tile[x, startY + offset % _geometry.Height];
 				int type = tile.LiquidType;
 				if (type == LiquidID.Water || type <= LiquidID.Shimmer && tile.LiquidAmount != 0) continue;
-				// 偏移、ID 低字节、液量仍占 16、8、8 位。只有宽 ID 区块需要额外平面。
+				// 偏移、ID低字节、液量仍占16、8、8位。只有宽ID区块需要额外平面。
 				if (type > byte.MaxValue)
 					(typeHigh ??= new byte[offsets.Count])[count] = checked((byte)(type >> 8));
 				cells[count++] = offset << 16 | (type & byte.MaxValue) << 8 | tile.LiquidAmount;
 			}
 			if (count == 0) continue;
 			if (count != cells.Length) Array.Resize(ref cells, count);
-			// 宽记录使用独立键，避免旧读取器把低字节误当成完整 ID。
+			// 宽记录使用独立键，避免旧读取器把低字节误当成完整ID。
 			TagCompound group = new() { ["x"] = coord.X, ["y"] = coord.Y };
 			if (typeHigh == null)
 				group[CellsKey] = cells;

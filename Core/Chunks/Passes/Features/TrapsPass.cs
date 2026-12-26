@@ -74,7 +74,7 @@ public sealed class TrapsPass : StructurePass
                         else
                         {
                             int num4 = candidate.X;
-                            // 与母本 Traps 一致，普通机关从地下分界抽样，不能用单列地面高度。
+                            // 与母本Traps一致，普通机关从地下分界抽样，不能用单列地面高度。
                             int num5 = random.Next(layer._region._worldSurface, layer._settings.Height - BottomMargin);
                             if (layer.OceanDepths(num4, num5)) continue;
                             if (layer.Cell(num4, num5).WallType == 0 && PlaceRegionalTrap(layer, num4, num5, diagnostics))

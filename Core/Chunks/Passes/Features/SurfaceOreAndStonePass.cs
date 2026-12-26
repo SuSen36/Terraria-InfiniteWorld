@@ -6,21 +6,21 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
 /// <summary>
-/// 地表矿斑与石斑。对应原版 "Surface Ore and Stone"（AddGenPasses 第 71 项）。
+/// 地表矿斑与石斑。对应原版 "Surface Ore and Stone"（AddGenPasses第71项）。
 ///
 /// 原版两段：
 ///   矿斑：数量 = rand(5 × maxTilesX/4200, 10 × maxTilesX/4200)，
-///         每个在 [beachDistance, maxTilesX - beachDistance) 内取 x（避开中央 48%-52%）、
+///         每个在 [beachDistance, maxTilesX - beachDistance) 内取x（避开中央48%-52%）、
 ///         y ∈ [worldSurfaceLow, worldSurface)，与已有矿斑距离 ≥200，
-///         然后 OrePatch(x, y)：向下找草层，按 1/3 概率选铁、否则铜，在草层下撒矿团；
-///   石斑：数量 = rand(1, 7 × maxTilesX/4200)，避中央 47%-53%、距离 ≥100，
-///         然后 StonePatch(x, y)：同样先定位草层，再撒石团。
+///         然后OrePatch(x, y)：向下找草层，按1/3概率选铁、否则铜，在草层下撒矿团；
+///   石斑：数量 = rand(1, 7 × maxTilesX/4200)，避中央47%-53%、距离 ≥100，
+///         然后StonePatch(x, y)：同样先定位草层，再撒石团。
 ///
 /// 正式模式按全球固定距离抽取有界候选，保留草层检查、原有间距及矿石/石斑放置副作用。
 /// </summary>
 public sealed class SurfaceOreAndStonePass : ChunkGenPass
 {
-    // Next 的上界不包含在内：8400 列母本的数量均值为 14.5 和 7。
+    // Next的上界不包含在内：8400列母本的数量均值为14.5和7。
     private const double OreDensity = 14.5 / GenDensity.VanillaLargeMaxTilesX;
     private const double StoneDensity = 7.0 / GenDensity.VanillaLargeMaxTilesX;
     private const int SourceProbeLimit = GenDensity.VanillaLargeMaxTilesX / 420;
@@ -57,7 +57,7 @@ public sealed class SurfaceOreAndStonePass : ChunkGenPass
             List<int> patches = new();
             layer.OrePatches = patches;
             Dictionary<long, List<OreSite>> sites = new();
-            // 重试只重抽 Y。先缓存合格的草层与抽样位置，邻带排斥不能依赖已生成块。
+            // 重试只重抽Y。先缓存合格的草层与抽样位置，邻带排斥不能依赖已生成块。
             List<OreSite> Sites(PassLayer.SourceBand source)
             {
                 if (!sites.TryGetValue(source.Index, out List<OreSite>? entries))

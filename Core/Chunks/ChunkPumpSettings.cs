@@ -1,7 +1,7 @@
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 区块生成请求优先级。数值越小越先执行，对应 Unbound 的 5 档。
+/// 区块生成请求优先级。数值越小越先执行，对应Unbound的5档。
 /// </summary>
 public enum ChunkGenPriority
 {
@@ -22,17 +22,17 @@ public enum ChunkGenPriority
 }
 
 /// <summary>
-/// 异步生成泵的可调参数。默认值取自对 Unbound 流式加载器的实测档位。
+/// 异步生成泵的可调参数。默认值取自对Unbound流式加载器的实测档位。
 /// </summary>
 public sealed class ChunkPumpSettings
 {
-    /// <summary>主线程每帧用于提交已完成 chunk 的总时间片（毫秒）。</summary>
+    /// <summary>主线程每帧用于提交已完成chunk的总时间片（毫秒）。</summary>
     public double FrameBudgetMs { get; init; } = 2.0;
 
-    /// <summary>主线程每帧最多提交的 chunk 数量。</summary>
+    /// <summary>主线程每帧最多提交的chunk数量。</summary>
     public int MaxCommitsPerFrame { get; init; } = 2;
 
-    /// <summary>第 2 个及之后的提交，只有在本帧已耗时低于该值时才允许（毫秒）。</summary>
+    /// <summary>第2个及之后的提交，只有在本帧已耗时低于该值时才允许（毫秒）。</summary>
     public double AdditionalCommitBudgetMs { get; init; } = 1.25;
 
     /// <summary>等待主线程提交的结果上限。泵会为在途任务预留位置，容量用完时暂停启动任务。</summary>
@@ -41,16 +41,16 @@ public sealed class ChunkPumpSettings
     /// <summary>等待队列总上限。</summary>
     public int MaxQueued { get; init; } = 160;
 
-    /// <summary>等待队列中 Background 优先级条目的上限。</summary>
+    /// <summary>等待队列中Background优先级条目的上限。</summary>
     public int MaxQueuedBackground { get; init; } = 80;
 
     /// <summary>独立区域的最大在途生成数。线程池积压或内存负载高时暂缓增加并发。</summary>
     public int MaxConcurrency { get; init; } = 4;
 
-    /// <summary>单次 IChunkGeneratorPreloader.Prepare 的最大批量。</summary>
+    /// <summary>单次IChunkGeneratorPreloader.Prepare的最大批量。</summary>
     public int MaxPrepareBatch { get; init; } = 64;
 
-    /// <summary>已 Prepare 坐标的记忆上限，超出后整体清空重新预热。</summary>
+    /// <summary>已Prepare坐标的记忆上限，超出后整体清空重新预热。</summary>
     public int MaxPreparedMemory { get; init; } = 4096;
 
     public static ChunkPumpSettings Default { get; } = new();

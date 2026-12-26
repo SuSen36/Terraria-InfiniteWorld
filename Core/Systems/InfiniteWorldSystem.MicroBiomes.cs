@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using Terraria;
@@ -34,7 +35,7 @@ public sealed partial class InfiniteWorldSystem
             LongTrackLength = ReadRange(nameof(MicroBiomeSettings.LongTrackLength)),
             StandardTrackLength = ReadRange(nameof(MicroBiomeSettings.StandardTrackLength)),
             SwordShrinePlacementChance = pass.Get<double>("SwordShrinePlacementChance"),
-            // JSON 缺项时 CreateBiome 保留类的零初值，内嵌配置为这两个字段显式赋值。
+            // JSON缺项时CreateBiome保留类的零初值，内嵌配置为这两个字段显式赋值。
             ChanceOfEntrance = sword?.Value<double?>("ChanceOfEntrance") ?? 0.0,
             ChanceOfRealSword = sword?.Value<double?>("ChanceOfRealSword") ?? 0.0,
             NumberOfDartTraps = ReadChestRange("NumberOfDartTraps", defaults.NumberOfDartTraps),
@@ -101,7 +102,7 @@ public sealed partial class RegionalStructureAdapter : IMicroBiomeTileRules
         return above.HasTile && blocked;
     }
 
-    IReadOnlyList<bool> IMicroBiomeTileRules.PlacementTiles => TileID.Sets.GeneralPlacementTiles;
+    ReadOnlySpan<bool> IMicroBiomeTileRules.PlacementTiles => TileID.Sets.GeneralPlacementTiles;
     IReadOnlyList<bool> IMicroBiomeTileRules.ContainerTiles => TileID.Sets.IsAContainer;
     IReadOnlyList<bool> IMicroBiomeTileRules.DungeonTiles => Main.tileDungeon;
     IReadOnlyList<bool> IMicroBiomeTileRules.HammerProtected => TileID.Sets.PreventsTileHammeringIfOnTopOfIt;

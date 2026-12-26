@@ -99,7 +99,7 @@ internal sealed class WavyCaveSources : TrajectoryColumns<List<WaveSlice>>, IRea
         }
     }
 
-    // SmoothWorld 只取实际归属的切片，不能让回放边带泄漏到区域索引。
+    // SmoothWorld只取实际归属的切片，不能让回放边带泄漏到区域索引。
     public int Count => Enumerable.Count(this);
     public WaveSlice this[int index] => Enumerable.ElementAt(this, index);
     public IEnumerator<WaveSlice> GetEnumerator()

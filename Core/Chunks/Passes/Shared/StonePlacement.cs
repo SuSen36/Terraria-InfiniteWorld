@@ -20,14 +20,15 @@ internal static class StonePlacement
         int maximum = marble ? settings.MarbleMax : settings.GraniteMax;
         double count = ((minimum < 0 ? (int)(4 * scale) : minimum) + (maximum < 0 ? (int)(8 * scale) : maximum)) * 0.5;
         int spacing = count > 0 ? Math.Max(1, (int)Math.Round(settings.Width / count)) : 1;
-        Dictionary<ChunkCoord, List<(Point Center, int Seed)>> sites = new();
+        // 同一列的各行共享选址。锚点按全球带序解析，避免先访问的洞穴才有裁片进入地形轮廓。
+        Dictionary<long, List<(Point Center, int Seed)>> columns = new();
         Dictionary<int, Rectangle> bounds = new();
-        layer.HasCandidates = owner =>
+        List<(Point Center, int Seed)> Column(ChunkCoord owner)
         {
-            if (!sites.TryGetValue(owner, out List<(Point Center, int Seed)>? entries))
+            if (!columns.TryGetValue(owner.X, out List<(Point Center, int Seed)>? entries))
             {
                 entries = new();
-                int top = layer.Geometry.GetChunkStartY(owner);
+                columns.Add(owner.X, entries);
                 if (count > 0)
                     foreach ((int x, long band, int seed) in layer.IntersectingBands(owner, (spacing, Math.Min(spacing, 2 * reach), reach)))
                     {
@@ -36,15 +37,26 @@ internal static class StonePlacement
                         int end = settings.Remix ? (int)rock : settings.Height - 220;
                         if (end <= start) continue;
                         ChunkRandomState key = new(settings.Seed, band);
-                        int y = key.HashRange(layer._version, 2, start, end);
-                        if (y + reach >= top && y - reach < top + layer.Geometry.Height) entries.Add((new Point(x, y), seed));
+                        entries.Add((new Point(x, key.HashRange(layer._version, 2, start, end)), seed));
                     }
-                sites.Add(owner, entries);
             }
+            return entries;
+        }
+        layer.VisitAnchors = visit =>
+        {
+            for (int left = 0; count > 0 && left < settings.Width; left += layer.Geometry.Width)
+            foreach ((Point anchor, _) in Column(layer.Geometry.GetChunkCoord(left, 0)))
+                if (anchor.X >= left && anchor.X < left + layer.Geometry.Width && !layer.HasProjection(anchor.X))
+                    visit(anchor.X, anchor.Y);
+        };
+        layer.HasCandidates = owner =>
+        {
+            int top = layer.Geometry.GetChunkStartY(owner);
             // 结构占地可能大于实际改格。即使没有图格裁片，保护矩形也必须按块登记。
             bool pending = false;
-            foreach ((Point anchor, _) in entries)
+            foreach ((Point anchor, _) in Column(owner))
             {
+                if (anchor.Y + reach < top || anchor.Y - reach >= top + layer.Geometry.Height) continue;
                 if (layer.NeedsProjection(anchor.X, owner)) pending = true;
                 else if (bounds.TryGetValue(anchor.X, out Rectangle footprint))
                 {
@@ -59,13 +71,17 @@ internal static class StonePlacement
         layer.NeedsDraw = owner =>
         {
             bool pending = false;
-            foreach ((Point anchor, _) in sites[owner]) pending |= !layer.HasProjection(anchor.X);
+            int top = layer.Geometry.GetChunkStartY(owner);
+            foreach ((Point anchor, _) in columns[owner.X])
+                pending |= anchor.Y + reach >= top && anchor.Y - reach < top + layer.Geometry.Height && !layer.HasProjection(anchor.X);
             return pending;
         };
         layer.BindSource(null, (_, owner) =>
         {
-            foreach ((Point anchor, int seed) in sites[owner])
+            int top = layer.Geometry.GetChunkStartY(owner);
+            foreach ((Point anchor, int seed) in columns[owner.X])
             {
+                if (anchor.Y + reach < top || anchor.Y - reach >= top + layer.Geometry.Height) continue;
                 layer.ProjectCandidate(anchor.X, () =>
                 {
                     ChunkRandomState key = new(seed, checked(layer.RegionOriginX + anchor.X));
@@ -129,7 +145,7 @@ internal static class StonePlacement
             TileType = previous is 7 or 166 or 6 or 167 or 9 or 168 or 8 or 169 or 22 or 204 or 37 or 58 or 107 or 221 or 108 or 222 or 111 or 223 or 211 ? previous : type };
     }
 
-    // owner 内同一列的格子连续。只加载当前段，选址提前失败时不触碰下一 owner。
+    // owner内同一列的格子连续。只加载当前段，选址提前失败时不触碰下一owner。
     internal static bool StoneSolidOrSloped(in TileSnapshot tile) =>
         tile.HasTile && !tile.Inactive && tile.TileType is not (165 or 187 or 484 or 485);
 
@@ -219,19 +235,25 @@ internal static class StonePlacement
                 396 or 397 => 378, 368 => 432, 367 => 486, _ => -1 };
             if (style >= 0)
             {
-                small |= support == 225;
-                int top = ceiling || small ? y : y-1;
-                int frame = small ? (ceiling ? 72 : 90) : (ceiling ? 0 : 36);
-                for (int part = 0; part < (small ? 1 : 2); part++)
-                {
-                    ref TileSnapshot tile = ref inputLayer.Cell(x,top+part,true);
-                    tile.HasTile = true;
-                    tile.TileType = 165;
-                    tile.FrameX = (short)(style + variation * 18);
-                    tile.FrameY = (short)(frame + part * 18);
-                }
+                inputLayer.WriteStoneDecoration(new(x, y), (style + variation * 18, ceiling, small || support == 225));
             }
         }
     }
 
+    internal static void WriteStoneDecoration(this PassLayer layer, Point anchor, (int FrameX, bool Ceiling, bool Small) shape)
+    {
+        int top = shape.Ceiling || shape.Small ? anchor.Y : anchor.Y - 1;
+        int frame = shape.Small ? (shape.Ceiling ? 72 : 90) : (shape.Ceiling ? 0 : 36);
+        for (int part = 0; part < (shape.Small ? 1 : 2); part++)
+        {
+            ref TileSnapshot tile = ref layer.Cell(anchor.X, top + part, true);
+            // 空格可保留旧坡面，非实心装饰不能继承读档时会被丢弃的形状。
+            tile.HalfBlock = false;
+            tile.Slope = 0;
+            tile.HasTile = true;
+            tile.TileType = 165;
+            tile.FrameX = (short)shape.FrameX;
+            tile.FrameY = (short)(frame + part * 18);
+        }
+    }
 }

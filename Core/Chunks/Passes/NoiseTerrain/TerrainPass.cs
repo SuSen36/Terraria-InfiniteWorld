@@ -5,7 +5,7 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.NoiseTerrain;
 
 /// <summary>
-/// 区域剖面可早于区块生成被查询。Apply 只投影目标列，并在本块应用地表修正。
+/// 区域剖面可早于区块生成被查询。Apply只投影目标列，并在本块应用地表修正。
 /// </summary>
 public sealed class TerrainPass : ChunkGenPass
 {
@@ -70,7 +70,7 @@ public sealed class TerrainPass : ChunkGenPass
 			for (int y = 0; y < ctx.Geometry.Height; y++)
 			{
 				int globalY = ctx.GlobalY(y);
-				// 空气格也必须重置 active 与帧，同时保留其余未激活元数据。
+				// 空气格也必须重置active与帧，同时保留其余未激活元数据。
 				ref TileSnapshot tile = ref tiles[y * stride + x];
 				tile.HasTile = globalY >= surface;
 				if (tile.HasTile) tile.TileType = globalY < rock ? TileID.Dirt : TileID.Stone;
@@ -96,7 +96,7 @@ public sealed class TerrainPass : ChunkGenPass
 		return new WorldDepthLevels(surfaceLevel, rockLevel, water, lava);
 	}
 
-	// TerrainProfile.RegionAt 在区域锁内构造一次，供初始层高发布、单列查询和 Apply 共用。
+	// TerrainProfile.RegionAt在区域锁内构造一次，供初始层高发布、单列查询和Apply共用。
 	internal static (TerrainColumns Surface, TerrainColumns Rock, int WorldSurface, int RockLayer,
 		(double Surface, double SurfaceLow, double SurfaceHigh, double Rock, double RockLow, double RockHigh, int Water, int Lava) Layers)
 		BuildColumns(RegionalTerrain region)

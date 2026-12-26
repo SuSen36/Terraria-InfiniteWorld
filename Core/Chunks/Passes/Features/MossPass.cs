@@ -13,79 +13,79 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// 苔藓。对应原版 "Moss" 生成段。
 ///
 /// 原版这一段是六件独立的事，参数逐字：
-///   1. <c>randMoss</c>：world 级摇三种苔藓色 mossType[0..2]（0..4 互不相同），
-///      neonMossType 从 {539,536,534,625} 里取一个。
-///   2. <c>setMoss</c>：按 x 落在世界宽度的 1/3、2/3 分界选 mossType 下标，
+///   1. <c>randMoss</c>：world级摇三种苔藓色mossType[0..2]（0..4互不相同），
+///      neonMossType从 {539,536,534,625} 里取一个。
+///   2. <c>setMoss</c>：按x落在世界宽度的1/3、2/3分界选mossType下标，
 ///      mossWall = 54 + mossType[i]，mossTile = 179 + mossType[i]。
-///   3. 霓虹苔藓：num = maxTilesX/2100（大世界 4）块，y ∈ [rockLayer+40, lavaLine-40)，
-///      附近 ±50 内出现 70/60/367/368/161/147/396/397/地牢砖就换点；成功后 neonMossBiome
-///      做半径 60..80 ×(maxTilesX/4200) 的游走团，把露头石头刷成霓虹苔。
+///   3. 霓虹苔藓：num = maxTilesX/2100（大世界4）块，y ∈ [rockLayer+40, lavaLine-40)，
+///      附近 ±50内出现70/60/367/368/161/147/396/397/地牢砖就换点；成功后neonMossBiome
+///      做半径60..80 ×(maxTilesX/4200) 的游走团，把露头石头刷成霓虹苔。
 ///   4. 苔藓斑块：maxTilesX*0.01（84）个，y ∈ [mid(surface,rock), waterLine)，
-///      setMoss + Spread.Moss（364-459 的无界 BFS：洞内刷苔藓墙，实心面把 1 号石刷成 mossTile）。
+///      setMoss + Spread.Moss（364-459的无界BFS：洞内刷苔藓墙，实心面把1号石刷成mossTile）。
 ///   5. 逐列点苔：三档。
-///      a. maxTilesX 次（每列一次），y ∈ [mid, lavaLine)，type == 1 → 直接改成 mossTile；
-///      b. maxTilesX*0.05次，同带，要求 type == 1 且四邻有空位；
-///      c. maxTilesX*0.065次，y ∈ [waterLine, UnderworldLayer)，四邻有空位且 ±25 内
-///         岩浆格 > 20 → 改成 381（岩浆苔）。
-///   6. 邻格扩散：全图扫描，凡是 Main.tileMoss 的格，把四邻的 1 号石也刷成同种苔。
+///      a. maxTilesX次（每列一次），y ∈ [mid, lavaLine)，type == 1 → 直接改成mossTile；
+///      b. maxTilesX*0.05次，同带，要求type == 1且四邻有空位；
+///      c. maxTilesX*0.065次，y ∈ [waterLine, UnderworldLayer)，四邻有空位且 ±25内
+///         岩浆格 > 20 → 改成381（岩浆苔）。
+///   6. 邻格扩散：全图扫描，凡是Main.tileMoss的格，把四邻的1号石也刷成同种苔。
 ///
 /// 正式模式从全球固定距离来源抽取霓虹、洞室、点苔、露头及岩浆苔候选，失败不补足区域配额。
-/// 苔藓色带按全球 X 周期化；洞室门槛、材料验证、邻格扩散和修改候选的顺序沿用母本。
+/// 苔藓色带按全球X周期化；洞室门槛、材料验证、邻格扩散和修改候选的顺序沿用母本。
 /// 跨区域的材料验证与洞室输入尚未接通，所有者边界仍受现有读写范围限制。
 /// </summary>
 public sealed class MossPass : ChunkGenPass
 {
-    /// <summary>大型世界宽度：setMoss 的三分之一分界按它周期化。</summary>
+    /// <summary>大型世界宽度：setMoss的三分之一分界按它周期化。</summary>
     internal const int CaveLimit = 2500;
     private const int MossPeriod = GenDensity.VanillaLargeMaxTilesX;
 
     /// <summary>苔藓色带宽度 = 8400 / 3。</summary>
     private const int MossBandWidth = MossPeriod / 3;
 
-    /// <summary>普通苔藓图格基址（原版 setMoss：179 + mossType）。</summary>
+    /// <summary>普通苔藓图格基址（原版setMoss：179 + mossType）。</summary>
     private const int MossTileBase = 179;
 
-    /// <summary>普通苔藓墙基址（原版 setMoss：54 + mossType）。</summary>
+    /// <summary>普通苔藓墙基址（原版setMoss：54 + mossType）。</summary>
     private const int MossWallBase = 54;
 
-    /// <summary>1 = 石头；苔藓只长在石头上（原版 type == 1）。</summary>
+    /// <summary>1 = 石头；苔藓只长在石头上（原版type == 1）。</summary>
     private const ushort StoneTile = 1;
 
     /// <summary>381 = 岩浆苔。</summary>
     private const ushort LavaMossTile = 381;
 
-    /// <summary>原版 neonMossBiome 的四色候选。</summary>
+    /// <summary>原版neonMossBiome的四色候选。</summary>
     private static readonly ushort[] NeonMossTiles = { 539, 536, 534, 625 };
 
-    /// <summary>斑块 BFS 的访问上限：原版会铺满整条洞，区块版必须给每 chunk 定预算。</summary>
+    /// <summary>斑块BFS的访问上限：原版会铺满整条洞，区块版必须给每chunk定预算。</summary>
     private const int MaxPatchCells = 600;
 
-    /// <summary>斑块数量 = maxTilesX * 0.01（大世界 84）⇒ 列距 100。</summary>
+    /// <summary>斑块数量 = maxTilesX * 0.01（大世界84）⇒ 列距100。</summary>
     private const int PatchCount = 84;
 
-    /// <summary>霓虹苔藓块数 = maxTilesX / 2100（大世界 4）⇒ 列距 2100。</summary>
+    /// <summary>霓虹苔藓块数 = maxTilesX / 2100（大世界4）⇒ 列距2100。</summary>
     private const int NeonPlotCount = GenDensity.VanillaLargeMaxTilesX / 2100;
 
-    /// <summary>露头苔次数 = maxTilesX * 0.05（大世界 420）⇒ 列距 20。</summary>
+    /// <summary>露头苔次数 = maxTilesX * 0.05（大世界420）⇒ 列距20。</summary>
     private const int ExposedMossCount = 420;
 
-    /// <summary>岩浆苔次数 = maxTilesX * 0.065（大世界 546）⇒ 列距 15。</summary>
+    /// <summary>岩浆苔次数 = maxTilesX * 0.065（大世界546）⇒ 列距15。</summary>
     private const int LavaMossCount = 546;
 
-    /// <summary>岩浆苔的岩浆浓度阈值（原版：±25 内岩浆格 > 20）。</summary>
+    /// <summary>岩浆苔的岩浆浓度阈值（原版：±25内岩浆格 > 20）。</summary>
     private const int LavaMossThreshold = 20;
 
-    /// <summary>岩浆浓度采样半径（原版 num18 = 25）。</summary>
+    /// <summary>岩浆浓度采样半径（原版num18 = 25）。</summary>
     private const int LavaSampleRadius = 25;
 
-    /// <summary>原版 Main.UnderworldLayer 的近似：世界底部 200 行是地狱。</summary>
+    /// <summary>原版Main.UnderworldLayer的近似：世界底部200行是地狱。</summary>
     private const int UnderworldLayerOffset = 200;
 
-    /// <summary>霓虹团半径基数（原版：rad 60..80，再乘 maxTilesX/4200）。</summary>
+    /// <summary>霓虹团半径基数（原版：rad 60..80，再乘maxTilesX/4200）。</summary>
     private const int NeonRadiusMin = 60;
     private const int NeonRadiusMax = 80;
 
-    /// <summary>霓虹团步数（原版：30..40 步，每步半径 ×0.98）。</summary>
+    /// <summary>霓虹团步数（原版：30..40步，每步半径 ×0.98）。</summary>
     private const int NeonStepsMin = 30;
     private const int NeonStepsMax = 40;
 
@@ -305,7 +305,7 @@ public sealed class MossPass : ChunkGenPass
     }
 
     /// <summary>
-    /// 三种苔藓色：原版 randMoss 用 while 保证互不相同；这里用同一种"撞了就顺移"的语义，
+    /// 三种苔藓色：原版randMoss用while保证互不相同；这里用同一种"撞了就顺移"的语义，
     /// 但种子来自世界种子，因此同一种子下三种色序恒定。
     /// </summary>
     private static int[] MossColors(ChunkGenContext ctx)
@@ -327,7 +327,7 @@ public sealed class MossPass : ChunkGenPass
         return colors;
     }
 
-    /// <summary>对应 setMoss：按 X 落在周期内哪三分之一决定苔藓色，再换成 (tile, wall)。</summary>
+    /// <summary>对应setMoss：按X落在周期内哪三分之一决定苔藓色，再换成 (tile, wall)。</summary>
     private static void ResolveMoss(ChunkGenContext ctx, int[] colors, long globalX, out ushort mossTile, out ushort mossWall)
     {
         int phase = (int)(((globalX % MossPeriod) + MossPeriod) % MossPeriod);
@@ -337,8 +337,8 @@ public sealed class MossPass : ChunkGenPass
     }
 
     /// <summary>
-    /// 霓虹苔藓块：原版 neonMossBiome 是"半径 60..80×2、30..40 步、每步 ×0.98"的游走团。
-    /// 区块版只保留几何与判定（露头石头），团的起点/方向由 band 哈希决定，跨 chunk 可重放。
+    /// 霓虹苔藓块：原版neonMossBiome是"半径60..80×2、30..40步、每步 ×0.98"的游走团。
+    /// 区块版只保留几何与判定（露头石头），团的起点/方向由band哈希决定，跨chunk可重放。
     /// </summary>
     private static void ScatterNeonPlots(ChunkGenContext ctx, int minY, int maxY)
     {
@@ -358,7 +358,7 @@ public sealed class MossPass : ChunkGenPass
             long globalX = band * NeonSpacing + ctx.HashRange(band, SaltNeonColumn, 0, NeonSpacing);
             int startY = ctx.HashRange(band, SaltNeonDepth, minY, maxY);
 
-            // 团可以横向游走 ~120 格，所以两端都要外扩；只有起点在带内时才有意义。
+            // 团可以横向游走 ~120格，所以两端都要外扩；只有起点在带内时才有意义。
             if (!ctx.IsInChunkX(globalX))
             {
                 continue;
@@ -381,7 +381,7 @@ public sealed class MossPass : ChunkGenPass
                 posX += dirX;
                 posY += dirY;
 
-                // 原版：方向每步受 ±2 扰动并 clamp 到 ±10。
+                // 原版：方向每步受 ±2扰动并clamp到 ±10。
                 dirX += ctx.HashRange(band, SaltNeonWalk + 2 + step * 2, -2, 3);
                 dirY += ctx.HashRange(band, SaltNeonWalk + 3 + step * 2, -2, 3);
                 dirX = Math.Clamp(dirX, -10.0, 10.0);
@@ -390,7 +390,7 @@ public sealed class MossPass : ChunkGenPass
         }
     }
 
-    /// <summary>把圆内"露头石头"刷成霓虹苔：对应原版的 Length &lt; num8*0.8 与四邻有空位。</summary>
+    /// <summary>把圆内"露头石头"刷成霓虹苔：对应原版的Length &lt; num8*0.8与四邻有空位。</summary>
     private static void PaintNeonDisc(ChunkGenContext ctx, double centerX, double centerY, double radius, ushort neonTile)
     {
         double limit = radius * 0.8;
@@ -440,8 +440,8 @@ public sealed class MossPass : ChunkGenPass
     }
 
     /// <summary>
-    /// 苔藓斑块：原版 setMoss + Spread.Moss 的无界 BFS（洞内刷苔藓墙，实心面把石头刷成苔藓）。
-    /// 裁到本 chunk 并限访问数，越界邻格视为边界。
+    /// 苔藓斑块：原版setMoss + Spread.Moss的无界BFS（洞内刷苔藓墙，实心面把石头刷成苔藓）。
+    /// 裁到本chunk并限访问数，越界邻格视为边界。
     /// </summary>
     private static void ScatterMossPatches(ChunkGenContext ctx, int minY, int maxY)
     {
@@ -617,8 +617,8 @@ public sealed class MossPass : ChunkGenPass
     }
 
     /// <summary>
-    /// 岩浆苔：石头、露头、且 ±25 内岩浆格超过 20 个才刷成 381。
-    /// 采样窗口裁到本 chunk：跨 chunk 的岩浆统计由各 chunk 自己近似，宁少不多。
+    /// 岩浆苔：石头、露头、且 ±25内岩浆格超过20个才刷成381。
+    /// 采样窗口裁到本chunk：跨chunk的岩浆统计由各chunk自己近似，宁少不多。
     /// </summary>
     private static void ScatterLavaMoss(ChunkGenContext ctx, int minY, int maxY)
     {
@@ -693,7 +693,7 @@ public sealed class MossPass : ChunkGenPass
 
     /// <summary>
     /// 邻格扩散：凡是苔藓图格，把四邻的石头刷成同种苔藓。
-    /// 只扫本 chunk 且单遍扫描，因此不会沿着一整片岩体无限传染。
+    /// 只扫本chunk且单遍扫描，因此不会沿着一整片岩体无限传染。
     /// </summary>
     private static void SpreadToNeighbours(ChunkGenContext ctx)
     {
@@ -739,7 +739,7 @@ public sealed class MossPass : ChunkGenPass
             || IsOpen(ctx, localX, localY - 1) || IsOpen(ctx, localX, localY + 1);
     }
 
-    /// <summary>越界按"不空"处理：接缝处不会因为邻居 chunk 未生成而误判为露头。</summary>
+    /// <summary>越界按"不空"处理：接缝处不会因为邻居chunk未生成而误判为露头。</summary>
     private static bool IsOpen(ChunkGenContext ctx, int localX, int localY)
     {
         if (localX < 0 || localX >= ctx.Geometry.Width || localY < 0 || localY >= ctx.Geometry.Height)
@@ -770,7 +770,7 @@ public sealed class MossPass : ChunkGenPass
     {
         HashSet<(int X, int Y)> locations = new();
         IReadOnlyList<bool> moss = layer._settings.DecorationRules.Moss;
-        // 先按版本和实际提交顺序合并，之后的 Cell 回读不得改变本轮来源。
+        // 先按版本和实际提交顺序合并，之后的Cell回读不得改变本轮来源。
         for (int version = ChunkGenerator.RegionalMarbleVersion; version < layer._version; version++)
         {
             if (layer._region[version] is not PassLayer { MossSources: { } sources } field) continue;

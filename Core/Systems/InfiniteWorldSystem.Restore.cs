@@ -13,7 +13,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private void PrepareServerJoinSpawn(Player player)
 	{
-		// MessageBuffer 在状态 3 直接把客户端的局部 SpawnX/Y 交给 Spawn，此时还不能移窗。
+		// MessageBuffer在状态3直接把客户端的局部SpawnX/Y交给Spawn，此时还不能移窗。
 		if (Main.netMode == NetmodeID.Server && Netplay.Clients[player.whoAmI].State == JoiningState && _window != null)
 		{
 			int x = Main.spawnTileX;
@@ -179,7 +179,7 @@ public sealed partial class InfiniteWorldSystem
 		{
 			long left = (long)Math.Floor(globalX / 16d);
 			long right = (long)Math.Ceiling((globalX + player.width) / 16d) - 1;
-			// CheckSection 以 Player.Center 为中心，跨 section 站立时左上角可能属于另一列或行。
+			// CheckSection以Player.Center为中心，跨section站立时左上角可能属于另一列或行。
 			long center = (long)Math.Floor((globalX + player.width / 2) / 16d);
 			int row = (int)((y + player.height / 2) / 16f);
 			if (_window.ContainsGlobalRange(left, right) && _window.ContainsGlobal(center, row)

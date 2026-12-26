@@ -11,7 +11,7 @@ internal enum FinalMask { Water, Seaweed, Ice, Evil, Active, Shimmer, Sapling, C
 
 internal sealed class FinalPassIndex
 {
-    // 空格可能保留 TileType，只有部分候选要求 HasTile。表外类型仍参与 Typed 和 Active。
+    // 空格可能保留TileType，只有部分候选要求HasTile。表外类型仍参与Typed和Active。
     private const int LastTileType = 665;
     private const int LastWallType = 244;
     private static readonly uint[] TileMasks = new uint[(LastTileType + 1) * 2];
@@ -112,7 +112,7 @@ internal sealed class FinalPassIndex
         return matches & _enabledLayers;
     }
 
-    // 仅供首次读入 owner 使用。相邻 owner 可共享一个 64 位字，但不会共享同一格。
+    // 仅供首次读入owner使用。相邻owner可共享一个64位字，但不会共享同一格。
     internal void AddRun((int X, int Y) start, (int End, uint Layers) run)
     {
         int word = start.X * _stride + (start.Y >> 6);

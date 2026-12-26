@@ -14,39 +14,39 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// 几何在 <c>WorldGen.ShellPile</c>。
 ///
 /// 原版只处理左右两片海洋，各自一半概率整段跳过：
-///   1. 起点 = GenVars.shellStartX*（Beaches 记下的海洋水面列），Y 先减 50；
-///   2. ShellPile 从起点向下找第一块实心，越过 worldSurface 放弃；必须 type==53 Sand 且无背景墙，
-///      否则整堆放弃，然后 Y 上移一格当堆心；
-///   3. 堆心按 (rand*0.6-0.3, rand*0.5+0.5) 起步，重复 rand(3,6) 轮：
-///      每轮在 [X±num2*4] × [num±num2*4] 里按椭圆阈值 num2*rand(70,91)% 判命中，
-///      命中格按 rand(6) 决定放 495 ShellPile 还是铺沙 53，堆顶格下方顺次补
-///      495 / 53 / 397（硬化沙）；每轮重心按速度漂移、速度再受 rand ±0.1 扰动并 clamp；
-///      num2 = rand(2,4)，其中 1/10 的概率 +1；
-///   4. 起点附近按 10..35 / 40..65 / 70..95 / 100..125 的偏移再撒最多 5 个卫星堆，
-///      每个以 1/maxValue 的概率出现，maxValue = rand(2,4)。
+///   1. 起点 = GenVars.shellStartX*（Beaches记下的海洋水面列），Y先减50；
+///   2. ShellPile从起点向下找第一块实心，越过worldSurface放弃；必须type==53 Sand且无背景墙，
+///      否则整堆放弃，然后Y上移一格当堆心；
+///   3. 堆心按 (rand*0.6-0.3, rand*0.5+0.5) 起步，重复rand(3,6) 轮：
+///      每轮在 [X±num2*4] × [num±num2*4] 里按椭圆阈值num2*rand(70,91)% 判命中，
+///      命中格按rand(6) 决定放495 ShellPile还是铺沙53，堆顶格下方顺次补
+///      495 / 53 / 397（硬化沙）；每轮重心按速度漂移、速度再受rand ±0.1扰动并clamp；
+///      num2 = rand(2,4)，其中1/10的概率 +1；
+///   4. 起点附近按10..35 / 40..65 / 70..95 / 100..125的偏移再撒最多5个卫星堆，
+///      每个以1/maxValue的概率出现，maxValue = rand(2,4)。
 /// 海盆提供全球岸线；先确定主堆和卫星的距离，再独立寻底，避免一侧失败改变另一侧的抽样。
 /// </summary>
 public sealed class ShellPilesPass : ChunkGenPass
 {
-    /// <summary>与 BeachesPass 同源：海洋列的地表被夹在 MaxTilesY 的这个比例以内。</summary>
+    /// <summary>与BeachesPass同源：海洋列的地表被夹在MaxTilesY的这个比例以内。</summary>
     private const double SeaShelfFraction = 0.23;
 
-    /// <summary>原版 genRand.Next(1, 5)：水面比岸线地表再低 1..4 格。</summary>
+    /// <summary>原版genRand.Next(1, 5)：水面比岸线地表再低1..4格。</summary>
     private const int SeaLevelDropMin = 1;
     private const int SeaLevelDropMax = 5;
 
-    /// <summary>BeachesPass 的海盆最深阈值；搜索越过它就没有海床可言了。</summary>
+    /// <summary>BeachesPass的海盆最深阈值；搜索越过它就没有海床可言了。</summary>
     private const int MaxOceanDepth = 130;
 
-    /// <summary>原版 ShellPile 的搜索起点在水面之上 50 格（shellStartY -= 50）。</summary>
+    /// <summary>原版ShellPile的搜索起点在水面之上50格（shellStartY -= 50）。</summary>
     private const int SearchStartAboveSeaLevel = 50;
 
-    /// <summary>原版堆心游走的半径基数 num2 = genRand.Next(2, 4)，以及 1/10 概率 +1。</summary>
+    /// <summary>原版堆心游走的半径基数num2 = genRand.Next(2, 4)，以及1/10概率 +1。</summary>
     private const int RadiusMin = 2;
     private const int RadiusMax = 4;
     private const int RadiusRareBonus = 1;
 
-    /// <summary>原版轮数 num3 = genRand.Next(3, 6)。</summary>
+    /// <summary>原版轮数num3 = genRand.Next(3, 6)。</summary>
     private const int PassMin = 3;
     private const int PassMax = 6;
 
@@ -54,13 +54,13 @@ public sealed class ShellPilesPass : ChunkGenPass
     private const int ThresholdMin = 70;
     private const int ThresholdMax = 91;
 
-    /// <summary>原版把水平距离乘 0.6，堆因此是横扁的。</summary>
+    /// <summary>原版把水平距离乘0.6，堆因此是横扁的。</summary>
     private const double HorizontalScale = 0.6;
 
-    /// <summary>主堆出现概率 3/4（原版 genRand.Next(4) != 0）。</summary>
+    /// <summary>主堆出现概率3/4（原版genRand.Next(4) != 0）。</summary>
     private const int MainPileChanceDenominator = 4;
 
-    /// <summary>卫星堆偏移区间（原版 10..125 格，分五段）。</summary>
+    /// <summary>卫星堆偏移区间（原版10..125格，分五段）。</summary>
     private const int SatelliteNearMin = 10;
     private const int SatelliteNearMax = 35;
     private const int SatelliteMidMin = 40;
@@ -183,7 +183,7 @@ public sealed class ShellPilesPass : ChunkGenPass
 
     /// <summary>
     /// 一段海洋带：取锚点列 → 求海面与海床 → 落主堆与卫星堆。
-    /// 锚点列只由本带的 StartX/Length 决定，任何 chunk 上都算得出同一个值。
+    /// 锚点列只由本带的StartX/Length决定，任何chunk上都算得出同一个值。
     /// </summary>
     private static void TryPlaceBandPiles(ChunkGenContext ctx, BiomeSegment ocean)
     {
@@ -192,7 +192,7 @@ public sealed class ShellPilesPass : ChunkGenPass
         long jitter = ctx.HashRange(ocean.StartX, SaltAnchorJitter, -(length / 8 + 1), length / 8 + 1);
         long anchorX = centerX + jitter;
 
-        // 锚点落在别的 chunk：那一段由那个 chunk 负责，这里不写也不读。
+        // 锚点落在别的chunk：那一段由那个chunk负责，这里不写也不读。
         if (!ctx.IsInChunkX(anchorX))
         {
             return;
@@ -210,20 +210,20 @@ public sealed class ShellPilesPass : ChunkGenPass
             return;
         }
 
-        // 主堆：3/4 概率。
+        // 主堆：3/4概率。
         if (ctx.Hash(ocean.StartX, SaltMainPile) % MainPileChanceDenominator != 0)
         {
             int seed = ctx.Hash(anchorX, SaltPileSeed);
             ShellPile(ctx, anchorX, apexY, seed);
         }
 
-        // 卫星堆：原版 5 个偏移槽位，每个以 1/maxValue 的概率出现（maxValue = rand(2,4)）。
+        // 卫星堆：原版5个偏移槽位，每个以1/maxValue的概率出现（maxValue = rand(2,4)）。
         int maxValue = ctx.HashRange(ocean.StartX, SaltSatellitePresence, 2, 4);
         PlaceSatellite(ctx, ocean, anchorX, apexY, 0, SatelliteNearMin, SatelliteNearMax, maxValue);
         PlaceSatellite(ctx, ocean, anchorX, apexY, 1, SatelliteMidMin, SatelliteMidMax, maxValue);
         PlaceSatellite(ctx, ocean, anchorX, apexY, 2, SatelliteFarMin, SatelliteFarMax, maxValue);
         PlaceSatellite(ctx, ocean, anchorX, apexY, 3, SatelliteFarthestMin, SatelliteFarthestMax, maxValue);
-        // 原版最后一个是 x + rand(10,25)（另一侧，距离更近）。
+        // 原版最后一个是x + rand(10,25)（另一侧，距离更近）。
         PlaceSatellite(ctx, ocean, anchorX, apexY, 4, SatelliteNearMin, 26, maxValue);
     }
 
@@ -257,8 +257,8 @@ public sealed class ShellPilesPass : ChunkGenPass
     }
 
     /// <summary>
-    /// 海面高度：沿用 BeachesPass 的算法，两处必须一致，否则贝壳堆会贴到一条比实际水面高或低的线上。
-    /// WaterLine 是从岩层比例推出来的，在海洋地表之下几百格，不能直接当海面。
+    /// 海面高度：沿用BeachesPass的算法，两处必须一致，否则贝壳堆会贴到一条比实际水面高或低的线上。
+    /// WaterLine是从岩层比例推出来的，在海洋地表之下几百格，不能直接当海面。
     /// </summary>
     private static int ResolveSeaLevel(ChunkGenContext ctx, BiomeSegment ocean)
     {
@@ -282,8 +282,8 @@ public sealed class ShellPilesPass : ChunkGenPass
     }
 
     /// <summary>
-    /// 原版 ShellPile 的入口判定：从水面之上 50 格向下找第一块实心，必须是 Sand 且无背景墙，
-    /// 再上移一格作为堆心。越过 worldSurface 或越过 chunk 底端都算这列没有海床。
+    /// 原版ShellPile的入口判定：从水面之上50格向下找第一块实心，必须是Sand且无背景墙，
+    /// 再上移一格作为堆心。越过worldSurface或越过chunk底端都算这列没有海床。
     /// </summary>
     private static int FindPileApex(ChunkGenContext ctx, int localX, int seaLevel)
     {
@@ -307,7 +307,7 @@ public sealed class ShellPilesPass : ChunkGenPass
                 continue;
             }
 
-            // 原版：第一块实心必须是 Sand 且 wall == 0，否则整堆放弃。
+            // 原版：第一块实心必须是Sand且wall == 0，否则整堆放弃。
             if (tile.TileType != TileID.Sand || tile.WallType != 0)
             {
                 return -1;
@@ -333,9 +333,9 @@ public sealed class ShellPilesPass : ChunkGenPass
     }
 
     /// <summary>
-    /// 原版 WorldGen.ShellPile 的 chunk 版：椭圆阈值 + 重心漂移的堆形。
-    /// 随机数在写入判定之前按固定遍历顺序消耗（X 递增、Y 递减），与 chunk 裁剪无关，
-    /// 所以同一堆在任何 chunk 上重放都得到同一形状。
+    /// 原版WorldGen.ShellPile的chunk版：椭圆阈值 + 重心漂移的堆形。
+    /// 随机数在写入判定之前按固定遍历顺序消耗（X递增、Y递减），与chunk裁剪无关，
+    /// 所以同一堆在任何chunk上重放都得到同一形状。
     /// </summary>
     private static void ShellPile(ChunkGenContext ctx, long centerX, int apexY, int seed)
     {
@@ -378,7 +378,7 @@ public sealed class ShellPilesPass : ChunkGenPass
                         continue;
                     }
 
-                    // 原版：堆心（num，不是漂移后的重心）下方两行一律落贝壳，其余格 1/6 概率落贝壳，
+                    // 原版：堆心（num，不是漂移后的重心）下方两行一律落贝壳，其余格1/6概率落贝壳，
                     // 落空的铺沙。短路顺序与原版一致，所以随机数消耗次数也一样。
                     bool shell = y <= apexY + 1 || NextRange(ref state, 0, 6) == 0;
                     if (shell)
@@ -419,7 +419,7 @@ public sealed class ShellPilesPass : ChunkGenPass
 
     /// <summary>
     /// 原版命中格的三层结构：贝壳 → 贝壳 → 沙 → 硬化沙，逐层只在下方为空时补。
-    /// 越出 chunk 的层读不到，按"非空"处理：不盲写，也不在 chunk 边界外凭空加壳。
+    /// 越出chunk的层读不到，按"非空"处理：不盲写，也不在chunk边界外凭空加壳。
     /// </summary>
     private static void PlaceShellStack(ChunkGenContext ctx, long x, int y)
     {
@@ -481,14 +481,14 @@ public sealed class ShellPilesPass : ChunkGenPass
         return true;
     }
 
-    /// <summary>LCG 推进并返回 [0,1)，对应原版 genRand.NextDouble()。</summary>
+    /// <summary>LCG推进并返回 [0,1)，对应原版genRand.NextDouble()。</summary>
     private static double NextUnit(ref uint state)
     {
         state = unchecked(state * 1664525u + 1013904223u);
         return (state >> 8) / 16777216.0;
     }
 
-    /// <summary>返回 [min, max)，对应原版 genRand.Next(min, max)。</summary>
+    /// <summary>返回 [min, max)，对应原版genRand.Next(min, max)。</summary>
     private static int NextRange(ref uint state, int min, int max)
     {
         if (max <= min)
@@ -566,7 +566,7 @@ public sealed class ShellPilesPass : ChunkGenPass
                 }
                 cx += vx;
                 cy += vy;
-                // 母本未保存 Clamp 返回值。
+                // 母本未保存Clamp返回值。
                 vx += layer._random.NextDouble() * 0.2 - 0.1;
                 vy += layer._random.NextDouble() * 0.2 - 0.1;
             }

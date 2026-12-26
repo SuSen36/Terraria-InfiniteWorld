@@ -143,7 +143,7 @@ public sealed partial class InfiniteWorldSystem
 		{
 			if (type != InfiniteWorldPacketType.CancelLayout)
 			{
-				// 投影完成只切换在途包的坐标系。section 和实体同步结束后才解除服务端拦截。
+				// 投影完成只切换在途包的坐标系。section和实体同步结束后才解除服务端拦截。
 				ModPacket response = Mod.GetPacket();
 				response.Write((byte)(type == InfiniteWorldPacketType.LayoutReady
 					? InfiniteWorldPacketType.LayoutAcknowledged : InfiniteWorldPacketType.LayoutProjected));
@@ -163,7 +163,7 @@ public sealed partial class InfiniteWorldSystem
 			Player player = Main.LocalPlayer;
 			if (request.Chest >= 0)
 			{
-				// 原版按 clientPlayer 差量关箱，同一帧开关箱时差量可能为空。改名附在最后一次关箱包里。
+				// 原版按clientPlayer差量关箱，同一帧开关箱时差量可能为空。改名附在最后一次关箱包里。
 				Chest chest = (uint)request.Chest < Main.chest.Length ? Main.chest[request.Chest] : null;
 				bool rename = player.editedChestName && chest != null && player.chest == request.Chest;
 				NetMessage.SendData(MessageID.SyncPlayerChest, text: rename ? NetworkText.FromLiteral(chest.name) : null,
@@ -201,7 +201,7 @@ public sealed partial class InfiniteWorldSystem
 			if (client == null || client.State != PlayingState || !client.IsConnected() || client.PendingTermination)
 				continue;
 			InfiniteWorldPlayer peer = Main.player[i].GetModPlayer<InfiniteWorldPlayer>();
-			// 生成远区期间不计入应答超时，从实际落位开始等待 section 确认。
+			// 生成远区期间不计入应答超时，从实际落位开始等待section确认。
 			if (peer.AwaitingRestoreAck && (peer.JoinPlaced || !peer.JoinTarget.HasValue) &&
 				Main.GameUpdateCount - peer.JoinStarted >= LayoutTimeoutTicks)
 			{
@@ -412,7 +412,7 @@ public sealed partial class InfiniteWorldSystem
 				or MessageID.KillProjectile or MessageID.SyncPlayerZone:
 				return false;
 			case MessageID.QuickStackChests:
-				// 客户端先传 SyncEquipment，然后锁住背包或虚空袋槽位，直到收到同槽位的回包。
+				// 客户端先传SyncEquipment，然后锁住背包或虚空袋槽位，直到收到同槽位的回包。
 				int slot = reader.ReadInt16();
 				if ((uint)(slot - PlayerItemSlotID.Inventory0) < peer.Player.inventory.Length ||
 					(uint)(slot - PlayerItemSlotID.Bank4_0) < peer.Player.bank4.item.Length)
@@ -439,7 +439,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private void ResendRejectedTiles(ActiveWindow source, (int Sender, int Left, int Top, int Width, int Height) area)
 	{
-		// 按旧列切开后分别投影。不能把旧 localX 当成新布局中刚复用的槽位。
+		// 按旧列切开后分别投影。不能把旧localX当成新布局中刚复用的槽位。
 		const int blockSize = 16;
 		const int border = 3;
 		int right = Math.Min(source.Width, area.Left + area.Width);
@@ -473,7 +473,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private bool ProjectPendingItem(InfiniteWorldPlayer peer, BinaryReader reader)
 	{
-		// 原版丢物品时背包已扣除。保留原版物品和模组 payload，只改 MessageBuffer 中的坐标字段。
+		// 原版丢物品时背包已扣除。保留原版物品和模组payload，只改MessageBuffer中的坐标字段。
 		int index = reader.ReadInt16();
 		long offset = reader.BaseStream.Position;
 		float x = reader.ReadSingle();

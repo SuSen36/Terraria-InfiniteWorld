@@ -12,51 +12,51 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// 洞穴背景墙。对应原版 "Cave Walls" 生成段。
 ///
 /// 原版参数：
-///   第一段：count = maxTilesX * 0.04（大世界 336），maxTileCount = 1500
+///   第一段：count = maxTilesX * 0.04（大世界336），maxTileCount = 1500
 ///     x ∈ [200, maxTilesX-200]，y ∈ [(worldSurface+rockLayer)/2, maxTilesY-220)
-///     countTiles(jungle:false, lavaOk:true) 要求 [10, 1500)，最多重试 500 次；成功后
+///     countTiles(jungle:false, lavaOk:true) 要求 [10, 1500)，最多重试500次；成功后
 ///     按附近材质选墙：蘑菇 > 岩*0.75 → 80；有冰 → 40/71；有岩浆 → 79；
-///     否则 rand(4) 取 59/61/170/171，再 Spread.Wall(x, y, wall)。
+///     否则rand(4) 取59/61/170/171，再Spread.Wall(x, y, wall)。
 ///   第二段：count = maxTilesX * 0.02
-///     x ∈ [200, maxTilesX-200]，y ∈ [worldSurface, lavaLine)；候选点墙必须是 64（丛林墙），
-///     且不在房屋墙/244 上，然后 Spread.Wall2(x, y, 15)。
+///     x ∈ [200, maxTilesX-200]，y ∈ [worldSurface, lavaLine)；候选点墙必须是64（丛林墙），
+///     且不在房屋墙/244上，然后Spread.Wall2(x, y, 15)。
 ///
-/// Spread.Wall（110-197）是**无界洪水填充**：从起点 BFS，洞内空且无墙的格刷上目标墙并扩散；
+/// Spread.Wall（110-197）是**无界洪水填充**：从起点BFS，洞内空且无墙的格刷上目标墙并扩散；
 /// 撞到实心/有墙的格则只在"实心但没墙"的面上补一层墙。
 ///
 /// 无限世界换算：
-///   - 数量按面积密度折算成列距：第一段 8400/336 = 25，第二段 8400/168 = 50；
-///     深度在带内哈希抽取，chunk 内期望数自动等于 count×chunkArea/bandArea，
-///     世界平均回到 count/336（面积密度口径）。
-///   - 原版靠 countTiles(10..1500) + 500 次重试保证"落在一条洞穴里"；区块版改为
+///   - 数量按面积密度折算成列距：第一段8400/336 = 25，第二段8400/168 = 50；
+///     深度在带内哈希抽取，chunk内期望数自动等于count×chunkArea/bandArea，
+///     世界平均回到count/336（面积密度口径）。
+///   - 原版靠countTiles(10..1500) + 500次重试保证"落在一条洞穴里"；区块版改为
 ///     "候选点必须是空腔"，落在实心岩体里的候选一步就撞墙，直接放弃。
-///   - 选墙规则里的 shroomCount/iceCount/lavaCount 是 countTiles 的产物，区块版用
-///     群系与邻域岩浆近似：Mushroom→80、Snow→40/71、Underworld→79、其余 59/61/170/171，
-///     并把"邻域确实有岩浆"作为 79 的附加条件，避免整段深带都刷成岩浆墙。
-///   - 洪水填充裁到本 chunk（越界邻格视为边界），并设访问上限 <see cref="MaxVisitedCells"/>；
+///   - 选墙规则里的shroomCount/iceCount/lavaCount是countTiles的产物，区块版用
+///     群系与邻域岩浆近似：Mushroom→80、Snow→40/71、Underworld→79、其余59/61/170/171，
+///     并把"邻域确实有岩浆"作为79的附加条件，避免整段深带都刷成岩浆墙。
+///   - 洪水填充裁到本chunk（越界邻格视为边界），并设访问上限 <see cref="MaxVisitedCells"/>；
 ///     接缝两侧各自收边，因此边界上可能留一格未刷墙，但不会读到未生成的图格。
 /// </summary>
 public sealed class CaveWallsPass : ChunkGenPass
 {
-    /// <summary>第一段数量 = maxTilesX * 0.04（大世界 336）⇒ 列距 25。</summary>
+    /// <summary>第一段数量 = maxTilesX * 0.04（大世界336）⇒ 列距25。</summary>
     private const int PrimaryCount = 336;
 
-    /// <summary>第二段数量 = maxTilesX * 0.02（大世界 168）⇒ 列距 50。</summary>
+    /// <summary>第二段数量 = maxTilesX * 0.02（大世界168）⇒ 列距50。</summary>
     private const int JungleCount = 168;
 
-    /// <summary>单条带的 BFS 访问上限。</summary>
+    /// <summary>单条带的BFS访问上限。</summary>
     private const int MaxVisitedCells = 1500;
 
-    /// <summary>原版 y 上界 maxTilesY-220。</summary>
+    /// <summary>原版y上界maxTilesY-220。</summary>
     private const int BottomMargin = 220;
 
-    /// <summary>第二段判定的丛林墙 id（原版 wall == 64）。</summary>
+    /// <summary>第二段判定的丛林墙id（原版wall == 64）。</summary>
     private const ushort JungleWall = 64;
 
-    /// <summary>第二段刷的墙 id（原版 Spread.Wall2(x3, y3, 15)）。</summary>
+    /// <summary>第二段刷的墙id（原版Spread.Wall2(x3, y3, 15)）。</summary>
     private const ushort JungleCaveWall = 15;
 
-    /// <summary>原版排除的墙：房屋墙与 244。</summary>
+    /// <summary>原版排除的墙：房屋墙与244。</summary>
     private const ushort ExcludedWall = 244;
 
     /// <summary>第二段要求候选点附近有岩浆才算"岩浆墙"，采样半径。</summary>
@@ -189,7 +189,7 @@ public sealed class CaveWallsPass : ChunkGenPass
             int localX = ctx.LocalX(globalX);
             int localY = ctx.LocalY(startY);
 
-            // 候选点必须在空腔里：墙是"刷在洞壁上"的，落在实心岩体里 BFS 立刻停。
+            // 候选点必须在空腔里：墙是"刷在洞壁上"的，落在实心岩体里BFS立刻停。
             if (ctx.Chunk[localX, localY].HasTile)
             {
                 continue;
@@ -201,7 +201,7 @@ public sealed class CaveWallsPass : ChunkGenPass
     }
 
     /// <summary>
-    /// 原版的选墙规则，用群系 + 邻域岩浆替代 countTiles 的产物。
+    /// 原版的选墙规则，用群系 + 邻域岩浆替代countTiles的产物。
     /// </summary>
     private static ushort PickWall(ChunkGenContext ctx, long band, long globalX, int localX, int localY)
     {
@@ -213,7 +213,7 @@ public sealed class CaveWallsPass : ChunkGenPass
 
         if (biome == BiomeType.Snow)
         {
-            // 原版：iceCount > 0 时 40 或 71 二选一。
+            // 原版：iceCount > 0时40或71二选一。
             return ctx.HashRange(band, SaltWallKind, 0, 2) == 0 ? (ushort)40 : (ushort)71;
         }
 
@@ -222,7 +222,7 @@ public sealed class CaveWallsPass : ChunkGenPass
             return 79;
         }
 
-        // 原版：rand(4) 映射到 59/61/170/171。
+        // 原版：rand(4) 映射到59/61/170/171。
         return ctx.HashRange(band, SaltWallKind + 1, 0, 4) switch
         {
             0 => 59,
@@ -257,7 +257,7 @@ public sealed class CaveWallsPass : ChunkGenPass
             int localY = ctx.LocalY(startY);
             ushort wall = ctx.Chunk[localX, localY].WallType;
 
-            // 原版 13678/13687：只从丛林墙（64）出发，且不碰房屋墙与 244。
+            // 只从丛林墙（64）出发，且不碰房屋墙与244。
             if (wall != JungleWall || wall == ExcludedWall)
             {
                 continue;
@@ -268,7 +268,7 @@ public sealed class CaveWallsPass : ChunkGenPass
     }
 
     /// <summary>
-    /// 对应 Spread.Wall 的 BFS：洞内空且无墙的格刷目标墙并扩散；
+    /// 对应Spread.Wall的BFS：洞内空且无墙的格刷目标墙并扩散；
     /// 撞到"实心但没墙"的格只补一层墙，不再扩散。
     /// </summary>
     private static void WallBfs(ChunkGenContext ctx, int startLocalX, int startLocalY, ushort wall)

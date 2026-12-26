@@ -19,11 +19,11 @@ public sealed class DungeonEntranceIndex
 		_worldHeight = worldHeight;
 	}
 
-	/// <summary>用任意全局 X 查询所在区域已发布的入口。可在生成期间从游戏线程调用。</summary>
+	/// <summary>用任意全局X查询所在区域已发布的入口。可在生成期间从游戏线程调用。</summary>
 	public bool TryGet(long globalX, out GlobalTilePosition entrance) =>
 		_entrances.TryGetValue(ChunkGeometry.FloorDiv(globalX, _regionWidth), out entrance);
 
-	/// <summary>取得独立的保存快照，按全局 X 排序。</summary>
+	/// <summary>取得独立的保存快照，按全局X排序。</summary>
 	public GlobalTilePosition[] Snapshot()
 	{
 		KeyValuePair<long, GlobalTilePosition>[] entries = _entrances.ToArray();
@@ -34,7 +34,7 @@ public sealed class DungeonEntranceIndex
 		return snapshot;
 	}
 
-	/// <summary>从当前世界存档导入已确认的入口。重复导入同一坐标成功，冲突或越界返回 false。</summary>
+	/// <summary>从当前世界存档导入已确认的入口。重复导入同一坐标成功，冲突或越界返回false。</summary>
 	public bool Restore(GlobalTilePosition entrance) =>
 		entrance.Y > 0 && entrance.Y < _worldHeight &&
 		_entrances.GetOrAdd(ChunkGeometry.FloorDiv(entrance.X, _regionWidth), entrance) == entrance;

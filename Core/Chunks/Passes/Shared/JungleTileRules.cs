@@ -4,11 +4,11 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 
 internal static class JungleTileRules
 {
-    // SolidTile2 还接受顶部实心的平台、金属锭和种植箱。
+    // SolidTile2还接受顶部实心的平台、金属锭和种植箱。
     internal static bool IsJunglePassSolid(ushort type) =>
         IsJunglePassBlock(type) || type is 19 or 239 or 380 or 427 or (>= 435 and <= 439);
 
-    // 巨树阶段已将 192 从原版初建实心表中移除。
+    // 巨树阶段已将192从原版初建实心表中移除。
     internal static bool IsJunglePassBlock(ushort type) => type != 192 && SolidGenerationMaterial(type);
 
     internal static bool SolidJungleCell(this PassLayer inputLayer, int x, int y)
@@ -17,7 +17,7 @@ internal static class JungleTileRules
         return tile.HasTile && !tile.Inactive && !tile.HalfBlock && tile.Slope == 0 && IsJunglePassBlock(tile.TileType);
     }
 
-    // 原版 frameImportant 包含平台和回声家具在初始化循环中登记的类型。
+    // 原版frameImportant包含平台和回声家具在初始化循环中登记的类型。
     internal static bool IsJungleFrameImportant(ushort type) => type is
         (>= 3 and <= 5) or (>= 10 and <= 21) or 24 or (>= 26 and <= 29) or 31 or (>= 33 and <= 36) or 42 or 49 or
         50 or 55 or 61 or (>= 71 and <= 74) or (>= 77 and <= 79) or (>= 81 and <= 106) or 110 or 113 or 114 or 125 or

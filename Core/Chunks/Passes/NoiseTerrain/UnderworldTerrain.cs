@@ -28,7 +28,7 @@ internal static class UnderworldTerrain
         internal (int Left, int Right, int Spill, bool ClosedSide)[]? FallRows;
         // 同一轮按行从左向右推进。实底或满液支撑的连续液带可原地结算。
         internal (int NextX, int Y, int EndX) _supportedLiquidRun;
-        // 只保留上一次完整探查的封闭区间。NextX 为零表示下落后的连续空段。
+        // 只保留上一次完整探查的封闭区间。NextX为零表示下落后的连续空段。
         internal (int Y, int Left, int Right, int NextX, int LastDry) _closedSpan;
     }
 
@@ -114,7 +114,7 @@ internal static class UnderworldTerrain
         if (type == 19)
         {
             ref TileSnapshot platform = ref inputLayer.Cell(x, y, true);
-            // 两处 HellFort 调用在 forced PlaceTile 前都已清空该格。
+            // 两处HellFort调用在forced PlaceTile前都已清空该格。
             if (TileID.Sets.ResetsHalfBrickPlacementAttempt[TileID.Platforms])
             {
                 platform.HalfBlock = false;
@@ -145,7 +145,7 @@ internal static class UnderworldTerrain
         }
         ref TileSnapshot origin = ref source.Tiles[originIndex];
 
-        // 旧索引可命中干格，确认有液体后才按 Cell 的顺序登记写入。
+        // 旧索引可命中干格，确认有液体后才按Cell的顺序登记写入。
         inputLayer._cleanupTouched?.Add((originX, originY));
         if (!source.Dirty[originIndex])
         {
@@ -175,7 +175,7 @@ internal static class UnderworldTerrain
         bool flag = original == LiquidID.Honey;
         bool flag2 = original == LiquidID.Shimmer;
         ushort b = original;
-        // 原版水的类型位为零。快照用 None 表示无水，非水类型位即使清空液量也要保留。
+        // 原版水的类型位为零。快照用None表示无水，非水类型位即使清空液量也要保留。
         origin.LiquidAmount = 0;
         bool flag3 = true;
         int stride = inputLayer._geometry.Height;
@@ -333,7 +333,7 @@ internal static class UnderworldTerrain
                 {
                     if (recordFall)
                     {
-                        // 左侧先找到出口时，右侧只查到距离 d-1。右侧先找到时左侧已查到 d。
+                        // 左侧先找到出口时，右侧只查到距离d-1。右侧先找到时左侧已查到d。
                         if (num4 < 0) falls![num2] = (probeX + 1, flag5 ? right : num + num5 - 1, probeX, flag5);
                         else falls![num2] = (flag6 ? left : num - num5, probeX - 1, probeX, flag6);
                     }
@@ -451,7 +451,7 @@ internal static class UnderworldTerrain
         else
         {
             if (inputLayer.LiquidQueue.WetColumns == null) inputLayer.LiquidSources._underworldWetRows = new ulong[inputLayer._settings.Height][];
-            // 洞穴的两位命中记录中，只有高位为一的 Water/Lava 会注入液体。
+            // 洞穴的两位命中记录中，只有高位为一的Water/Lava会注入液体。
             foreach (HoleReplay mask in new[] { inputLayer._region._smallHoles.Value, inputLayer._region._dirtLayerCaves.Value, inputLayer._region._rockLayerCaves.Value })
             {
                 for (int x = 0; x < mask.Length; x++)
@@ -487,8 +487,8 @@ internal static class UnderworldTerrain
         foreach (PassLayer prior in inputLayer._region.PublishedLayers)
         {
             if (prior._version >= inputLayer._version) break;
-            // Shinies 只改矿石类型，保留的液体坐标已由更早的输入标记。
-            // 此处无需物化矿石 owner；真实读块仍由历史前态入口重放矿石。
+            // Shinies只改矿石类型，保留的液体坐标已由更早的输入标记。
+            // 此处无需物化矿石owner；真实读块仍由历史前态入口重放矿石。
             if (prior._version < firstVersion || prior._version == ChunkGenerator.RegionalShiniesVersion) continue;
             // 未投影的湿草列仅提交可能的水位，实际取水时由所属块复核。
             if (prior._version == ChunkGenerator.RegionalWetJungleVersion)
@@ -502,7 +502,7 @@ internal static class UnderworldTerrain
                     inputLayer.LiquidQueue.PendingWetSites.Add(prior);
                     continue;
                 }
-                prior.VisitCandidates(inputLayer.MarkUnderworldLiquid, wetOnly: true);
+                prior.VisitCandidates(null, wet: inputLayer.MarkUnderworldLiquid);
             }
             MarkChanges(prior);
         }
@@ -529,7 +529,7 @@ internal static class UnderworldTerrain
         inputLayer.LiquidSources._supportedLiquidRun = default;
         inputLayer.LiquidSources._closedSpan = default;
         inputLayer.LiquidSources.FallRows = new (int, int, int, bool)[inputLayer._settings.Height];
-        // 初始前缀执行 Underworld 时 gen 为真、generatingWorld 为假；只执行 QuickWater 的沉降与接触反应。
+        // 初始前缀执行Underworld时gen为真、generatingWorld为假；只执行QuickWater的沉降与接触反应。
         for (int y = inputLayer._settings.Height - 3; y >= 3; y--)
         {
             if (inputLayer.LiquidSources._underworldWetRows[y] is not ulong[] row) continue;
@@ -644,7 +644,7 @@ internal static class UnderworldTerrain
             TileSnapshot lower = inputLayer.Cell(x, y + 1);
             if (lower.LiquidAmount == 0 || lower.LiquidType == kind) return;
             bool underContainer = source.HasTile && TileID.Sets.IsAContainer[source.TileType] && !TileID.Sets.IsAContainer[lower.TileType];
-            // LiquidCheck 只在向下反应且上格不是水时额外切除可割图格。
+            // LiquidCheck只在向下反应且上格不是水时额外切除可割图格。
             if (lower.HasTile && (kind != LiquidID.Water && inputLayer._settings.DecorationRules.CuttableTiles[lower.TileType] ||
                 inputLayer._settings.DecorationRules.ObsidianKill[lower.TileType])) inputLayer.BreakLiquidContactTile(x, y + 1);
             if (inputLayer.Cell(x, y + 1).HasTile && !underContainer) return;
@@ -663,7 +663,7 @@ internal static class UnderworldTerrain
         inputLayer.Cell(x, y, true);
         tile.LiquidAmount = 0;
         if (!below && tile.LiquidType == kind) tile.LiquidType = (ushort)LiquidID.Water;
-        // 下方反应只清量，PlaceTile 保留下格液体类型，包括零容量的熔岩位。
+        // 下方反应只清量，PlaceTile保留下格液体类型，包括零容量的熔岩位。
         if (tile.HasTile && tile.TileType == 488)
         {
             inputLayer.FrameUnderworldReaction(x, y);
@@ -677,7 +677,7 @@ internal static class UnderworldTerrain
         tile.HasTile = true;
         tile.TileType = (ushort)(kind == LiquidID.Shimmer || other == LiquidID.Shimmer ? 659 :
             kind == LiquidID.Honey || other == LiquidID.Honey ? (kind == LiquidID.Lava || other == LiquidID.Lava ? 230 : 229) : 56);
-        // PlaceTile 成功时先 SquareTileFrame，LiquidCheck 随后独立再调用一次。
+        // PlaceTile成功时先SquareTileFrame，LiquidCheck随后独立再调用一次。
         inputLayer.FrameUnderworldReaction(x, y);
         inputLayer.FrameUnderworldReaction(x, y);
     }
@@ -717,7 +717,7 @@ internal static class UnderworldTerrain
         }
         else
         {
-            // TileFrame 先唤醒液体，再按物件类型校验支撑。物件的图集帧不能按地形连接重算。
+            // TileFrame先唤醒液体，再按物件类型校验支撑。物件的图集帧不能按地形连接重算。
             if (tile.LiquidAmount != 0 && !tile.CheckingLiquid && !inputLayer.BlocksMovingLiquid(tile) && inputLayer.LiquidCount < ActiveLiquidLimit + BufferedLiquidLimit)
                 inputLayer.QueueFrameLiquid(x, y);
             if (type == TileID.Torches || inputLayer._settings.StructureRules.IsPlatform(type)) UnderworldPass.FrameHellNeighbor(inputLayer, x, y, 0);
@@ -784,7 +784,7 @@ internal static class UnderworldTerrain
         ushort type = tile.TileType;
         TileSnapshot below = inputLayer.Cell(x, y + 1);
         bool blocked = !tile.HasTile || below is { HasTile: true, TileType: TileID.ClosedDoor, FrameY: >= 594 and <= 646, FrameX: < 54 };
-        // CheckTileBreakability 对非实心、非顶面物件只检查下方锁门。混合反应的类型筛选在 LiquidCheck 调用点完成。
+        // CheckTileBreakability对非实心、非顶面物件只检查下方锁门。混合反应的类型筛选在LiquidCheck调用点完成。
         if (!blocked && (inputLayer.BlocksMovingLiquid(tile) || inputLayer._settings.StructureRules.IsSolidTop(type)))
         {
             TileSnapshot above = inputLayer.Cell(x, y - 1);

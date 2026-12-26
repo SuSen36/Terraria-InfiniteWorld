@@ -146,7 +146,7 @@ public sealed class OasisPass : BiomePass
                 }));
             }
             input.BindSites(sites);
-            input.VisitSources = visit =>
+            input.VisitAnchors = visit =>
             {
                 for (int id = 0; id < sites.Count; id++)
                 {

@@ -59,7 +59,7 @@ public sealed class RocksInDirtPass : ChunkGenPass
             {
                 int x = random.Next(batch.Width);
                 int y = random.Next(batch.SurfaceLow, batch.SurfaceHigh + 1);
-                // 此步只改类型，判断 active 可以复用前序地形。
+                // 此步只改类型，判断active可以复用前序地形。
                 if (!tiles.Read(batch.Left + x, y - 10).Active) y = random.Next(batch.SurfaceLow, batch.SurfaceHigh + 1);
                 runner.Run((x, y), (random.Next(4, 10), random.Next(5, 30), 0, 0));
             }

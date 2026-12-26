@@ -28,8 +28,9 @@ internal static class StructureChestPlacement
 
     internal static void ProjectStructures(this PassLayer field, ChunkGenContext ctx)
     {
-        int left = ctx.RegionStartX;
-        ChunkCoord key = ctx.RegionOwner;
+        // 结构边界和箱子键属于来源页，不属于请求块所在的区域。相交裁片必须按来源的首列定位。
+        ChunkCoord key = new(checked(ctx.Coord.X - field._firstChunk), ctx.Coord.Y);
+        int left = checked((int)ctx.Geometry.GetChunkStartX(key));
         foreach ((StructureType type, int x, int y, Rectangle bounds) in field.PlacedStructures)
         {
             if (bounds.Right <= left || bounds.Left >= left + ctx.Geometry.Width || bounds.Bottom <= ctx.ChunkStartY || bounds.Top >= ctx.ChunkStartY + ctx.Geometry.Height) continue;
@@ -40,7 +41,10 @@ internal static class StructureChestPlacement
                 if (ctx.Chunk.StructureOrigins.Exists(origin => origin.Type == type && origin.OriginX == globalX && origin.OriginY == y)) continue;
                 int width = 2 * Math.Max(x - bounds.Left, bounds.Right - x);
                 int height = 2 * Math.Max(y - bounds.Top, bounds.Bottom - y);
-                StructureOrigin origin = new(type, globalX, y, width, height, field.Region._regionSeed);
+                int seed = type == StructureType.MahoganyTree
+                    ? new ChunkRandomState(field._settings.Seed, globalX).HashRange(y, ChunkGenerator.RegionalMicroBiomesVersion, 0, int.MaxValue)
+                    : field.Region._regionSeed;
+                StructureOrigin origin = new(type, globalX, y, width, height, seed);
                 ctx.Chunk.StructureOrigins.Add(origin);
             }
             else if (!ctx.Chunk.StructureReferences.Exists(reference => reference.Type == type && reference.OriginX == globalX))

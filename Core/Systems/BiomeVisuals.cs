@@ -11,7 +11,7 @@ internal readonly record struct BiomeVisualRange(int Start, int End, BiomeVisual
 
 internal sealed class BiomeVisuals
 {
-	// 地表和树冠共用原版 AreaId 顺序；只有 setBG 的三个附加森林槽排在末尾。
+	// 地表和树冠共用原版AreaId顺序；只有setBG的三个附加森林槽排在末尾。
 	private static ReadOnlySpan<byte> BackgroundIds => [0, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 	private static ReadOnlySpan<byte> Forest => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 31, 51, 71, 72, 73];
 	private static ReadOnlySpan<byte> Snow => [0, 1, 2, 21, 22, 3, 31, 32, 4, 41, 42, 5, 6, 7];

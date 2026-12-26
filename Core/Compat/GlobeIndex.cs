@@ -88,7 +88,7 @@ internal sealed class GlobeIndex
 
 	internal void Capture(ActiveWindow window, List<Point16>[] projected)
 	{
-		// 花苞、剑冢可能被破坏，只以当前列中 ImproveGame 校验后的列表为准。
+		// 花苞、剑冢可能被破坏，只以当前列中ImproveGame校验后的列表为准。
 		foreach (long? column in window.Columns)
 		{
 			if (column.HasValue && _columns.TryGetValue(column.Value, out HashSet<Mark>? marks))

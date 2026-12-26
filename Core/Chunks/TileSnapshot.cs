@@ -1,7 +1,7 @@
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 图格（Tile）的轻量级值类型快照，用于在 chunk 中存储图格状态。
+/// 图格（Tile）的轻量级值类型快照，用于在chunk中存储图格状态。
 /// 包含图格类型、墙壁、液体、电线、制动器、可见性等所有原版属性。
 /// </summary>
 public struct TileSnapshot
@@ -26,7 +26,7 @@ public struct TileSnapshot
 
     public byte LiquidAmount { get; set; }
 
-    // 与 Tile.LiquidType 同值。是否有液体只由 LiquidAmount 决定，干格也可能保留类型。
+    // 与Tile.LiquidType同值。是否有液体只由LiquidAmount决定，干格也可能保留类型。
     public ushort LiquidType { get; set; }
 
     public byte Slope { get; set; }

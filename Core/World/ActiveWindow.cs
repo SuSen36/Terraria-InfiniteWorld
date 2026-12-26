@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
-/// <summary>以 section 列为槽位的唯一共享投影。空槽没有对应的世界坐标。</summary>
+/// <summary>以section列为槽位的唯一共享投影。空槽没有对应的世界坐标。</summary>
 public sealed class ActiveWindow
 {
     private readonly long?[] _columns;

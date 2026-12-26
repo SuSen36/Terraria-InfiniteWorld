@@ -29,6 +29,28 @@ internal sealed class HoleReplay : TrajectoryColumns<Dictionary<int, byte[]>>
     private int _lastX = -1;
     internal int Length => _columns.Length;
 
+    internal (int Top, int Bottom)? MergeCuts(int x, Span<ulong> target)
+    {
+        (int Top, int Bottom)? range = null;
+        byte[]? column = this[x];
+        int first = column.AsSpan().IndexOfAnyExcept((byte)0);
+        if (first >= 0 && column != null)
+        {
+            int last = column.AsSpan().LastIndexOfAnyExcept((byte)0);
+            for (int i = first; i <= last; i++)
+            {
+                int hit = column[i];
+                if (hit == 0) continue;
+                // 每字节四格，每格两位；四格必在同一个64位字内。
+                int pairs = (hit | hit >> 1) & 0x55;
+                int bits = (pairs | pairs >> 1) & 0x33;
+                target[i >> 4] |= (ulong)((bits | bits >> 2) & 15) << ((i & 15) * 4);
+            }
+            range = (first * 4, last * 4 + 3);
+        }
+        return range;
+    }
+
     internal byte[]? this[int x]
     {
         get

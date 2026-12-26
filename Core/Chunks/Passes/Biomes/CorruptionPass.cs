@@ -5,6 +5,7 @@ using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.NoiseTerrain;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 using TerrariaInfiniteWorld.Core.World;
 using static TerrariaInfiniteWorld.Core.Chunks.Passes.Biomes.BeachesPass;
@@ -468,7 +469,7 @@ public sealed class CorruptionPass : BiomePass
 		}
 	}
 
-    // 自然蔓延和地形生成共用同一组已通过占地检查的来源。查询不能创建区域或发布 Pass。
+    // 自然蔓延和地形生成共用同一组已通过占地检查的来源。查询不能创建区域或发布Pass。
     internal static (int Left, int Right, Random Random) SourceBounds(TerrainProfile profile, long axis)
     {
         TerrainRegionSettings settings = profile.Regions!;
@@ -481,10 +482,12 @@ public sealed class CorruptionPass : BiomePass
         int right = center + random.Next(100, radius + 1);
         int dungeon = settings.Anniversary ? 200 : 100;
         int spawn = settings.BothEvils || settings.Drunk ? 100 : 200;
-        BiomeLayout layout = BiomeLayout.At(settings, ChunkGeometry.FloorDiv(axis, settings.Width));
+        long region = ChunkGeometry.FloorDiv(axis, settings.Width);
+        BiomeLayout layout = BiomeLayout.At(settings, region);
+        int dungeonX = DungeonPass.ResolveLocation(profile, region);
         int hive = layout.DesertRadius + layout.DesertTravel;
         bool blocked = left < 150 || right > settings.Width - 150 ||
-            left < settings.DungeonLocation + dungeon && right > settings.DungeonLocation - dungeon ||
+            left < dungeonX + dungeon && right > dungeonX - dungeon ||
             !settings.Remix && !settings.Anniversary && left < settings.Width / 2 + spawn && right > settings.Width / 2 - spawn ||
             left < layout.Desert + hive && right > layout.Desert - hive ||
             left < layout.Jungle + layout.JungleRadius && right > layout.Jungle - layout.JungleRadius ||
@@ -529,7 +532,7 @@ public sealed class CorruptionPass : BiomePass
 		int width = region.Settings.Width;
 		int surface = region.WorldLayers.Surface;
 		int jungleLeft = width, jungleRight = 0, iceLeft = width, iceRight = 0;
-		// 普通世界的丛林草来自 Jungle 留下的泥。蜂蜜世界还会转换普通草地。
+		// 普通世界的丛林草来自Jungle留下的泥。蜂蜜世界还会转换普通草地。
 		HashSet<ChunkCoord> candidates = new(jungleOwners);
 		for (int y = 0; y < surface; y++)
 		{
@@ -1467,7 +1470,7 @@ public sealed class CorruptionPass : BiomePass
         int depth = layer._region._worldSurface + 40;
         for (int x = extent.Left; x < extent.Right; x++)
         {
-            // 蔓延起点固定在本列，递归最远读到 SpreadDepth 外再一格。
+            // 蔓延起点固定在本列，递归最远读到SpreadDepth外再一格。
             layer.SelectEventColumn(x);
             depth = Math.Clamp(depth + layer.Evil.SourceRandom.Next(-2, 3), layer._region._worldSurface + 30, layer._region._worldSurface + 50);
             bool first = true;

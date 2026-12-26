@@ -134,7 +134,7 @@ public sealed partial class InfiniteWorldMapSystem
 		}
 	}
 
-	// 两种原版覆盖层都在 Draw 内部筛选玩家。只过滤跨段名牌，不临时改动 Player.team、位置或死亡状态。
+	// 两种原版覆盖层都在Draw内部筛选玩家。只过滤跨段名牌，不临时改动Player.team、位置或死亡状态。
 	private void PatchTeamNames(ILContext il)
 	{
 		ILCursor cursor = new(il);
@@ -164,7 +164,7 @@ public sealed partial class InfiniteWorldMapSystem
 		if (index >= 0)
 		{
 			_screenMarkers.Clear();
-			// DrawInterface 在 ModifyInterfaceLayers 之前已切换为 UI 坐标。
+			// DrawInterface在ModifyInterfaceLayers之前已切换为UI坐标。
 			Rectangle screen = new(0, 0, Main.screenWidth, Main.screenHeight);
 			screen.Inflate(-NamePlateInset, -NamePlateInset);
 			foreach (Player target in Main.ActivePlayers)
@@ -187,13 +187,13 @@ public sealed partial class InfiniteWorldMapSystem
 		}
 	}
 
-	// 只替换原版命中框计算前的绘制坐标，头像、悬停、音效和虫洞交互仍由 DrawMap 处理。
+	// 只替换原版命中框计算前的绘制坐标，头像、悬停、音效和虫洞交互仍由DrawMap处理。
 	private Vector2 PositionTeamHead(Player target, Vector2 head)
 	{
 		if (_fullscreenWindow != null && TeamOffset.Resolve(_fullscreenWindow, target) is TeamOffset offset)
 		{
 			_blockWormhole = !offset.Projected || Main.LocalPlayer.dead || ModContent.GetInstance<InfiniteWorldSystem>().LayoutInputSuspended;
-			// DrawMap 的命中框中心相对绘制原点偏移固定屏幕像素，只有半径随 UI 缩放。
+			// DrawMap的命中框中心相对绘制原点偏移固定屏幕像素，只有半径随UI缩放。
 			Rectangle bounds = _mapMarkerBounds;
 			Vector2 center = (head + HeadHitOffset) / Main.UIScale;
 			bool inside = center.X >= bounds.Left && center.X <= bounds.Right && center.Y >= bounds.Top && center.Y <= bounds.Bottom;

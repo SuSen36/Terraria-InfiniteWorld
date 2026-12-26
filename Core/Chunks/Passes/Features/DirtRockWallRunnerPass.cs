@@ -29,27 +29,25 @@ public sealed class DirtRockWallRunnerPass : ChunkGenPass
         {
             TerrainRegionSettings settings = input.Region.Settings;
             int surface = input.Region.WorldLayers.Surface;
-            Dictionary<ChunkCoord, HashSet<ushort>>? hits = new();
+            Dictionary<ChunkCoord, HashSet<ushort>> hits = new();
             ChunkGeometry geometry = input.Geometry;
+            long wallColumn = -1;
+            (int Start, int Limit)[] walls = [];
             foreach ((int? candidateX, Random random) in FeatureSources.Attempts(input, (0, 1.0, settings.Width)))
             {
                 int x = candidateX ?? random.Next(Margin, settings.Width - Margin);
                 int y = random.Next(Margin, surface);
-                if (hits != null)
+                ChunkCoord origin = geometry.GetChunkCoord(x, y);
+                int startIndex = geometry.GetLocalX(x) * geometry.Height + geometry.GetLocalY(y);
+                if (hits.TryGetValue(origin, out HashSet<ushort>? earlier) && earlier.Contains((ushort)startIndex)) continue;
+                // 背景墙列只排除不可能的起点。旧的装饰位图可能早于清墙，不能替代本层前态。
+                if (origin.X != wallColumn)
                 {
-                    ChunkCoord owner = geometry.GetChunkCoord(x, y);
-                    int index = geometry.GetLocalX(x) * geometry.Height + geometry.GetLocalY(y);
-                    if (hits.TryGetValue(owner, out HashSet<ushort>? earlier) && earlier.Contains((ushort)index)) continue;
-                    bool? dirt = input.Region._decorationCandidates!.IsDirtWall(x, y);
-                    if (!dirt.HasValue)
-                    {
-                        (int start, int limit) = DirtWallBackgroundsPass.ReadContinuous(input.Region, owner)[geometry.GetLocalX(x)];
-                        if (y < start || y >= limit) continue;
-                        dirt = input.ReadCandidateWall(x, y);
-                    }
-                    if (!dirt.Value) continue;
+                    walls = DirtWallBackgroundsPass.ReadContinuous(input.Region, origin);
+                    wallColumn = origin.X;
                 }
-                else if (input.Cell(x, y).WallType != WallID.DirtUnsafe) continue;
+                (int start, int end) = walls[geometry.GetLocalX(x)];
+                if (y < start || y >= end || !input.ReadCandidateWall(x, y)) continue;
 
                 double halfStrength = random.Next(2, 6) * 0.5;
                 double steps = random.Next(5, 50);
@@ -68,13 +66,9 @@ public sealed class DirtRockWallRunnerPass : ChunkGenPass
                         {
                             double limit = halfStrength * (1.0 + random.Next(-10, 11) * 0.015);
                             if (dx + Math.Abs(row - cy) >= limit) continue;
-                            if (hits != null)
-                            {
-                                ChunkCoord owner = geometry.GetChunkCoord(col, row);
-                                if (!hits.TryGetValue(owner, out HashSet<ushort>? page)) hits.Add(owner, page = new());
-                                page.Add(checked((ushort)(geometry.GetLocalX(col) * geometry.Height + geometry.GetLocalY(row))));
-                            }
-                            else if (input.Cell(col, row).WallType == WallID.DirtUnsafe) input.Cell(col, row, true).WallType = RockWall;
+                            ChunkCoord owner = geometry.GetChunkCoord(col, row);
+                            if (!hits.TryGetValue(owner, out HashSet<ushort>? page)) hits.Add(owner, page = new());
+                            page.Add(checked((ushort)(geometry.GetLocalX(col) * geometry.Height + geometry.GetLocalY(row))));
                         }
                     }
                     cx += vx;
@@ -83,19 +77,16 @@ public sealed class DirtRockWallRunnerPass : ChunkGenPass
                     vy = Math.Clamp(vy + random.Next(-10, 11) * 0.05, -1, 1);
                 }
             }
-            if (hits != null)
+            // 顺序只决定后续起点是否被遮挡。墙体转换不改实心或液体，按命中块交付。
+            input.BindSource(new HashSet<ChunkCoord>(hits.Keys), (context, owner) =>
             {
-                // 顺序只决定后续起点是否被遮挡。墙体转换不改实心或液体，按命中块交付。
-                input.BindSource(new HashSet<ChunkCoord>(hits.Keys), (context, owner) =>
+                int left = checked((int)geometry.GetChunkStartX(owner)), top = geometry.GetChunkStartY(owner);
+                foreach (ushort index in hits[owner])
                 {
-                    int left = checked((int)geometry.GetChunkStartX(owner)), top = geometry.GetChunkStartY(owner);
-                    foreach (ushort index in hits[owner])
-                    {
-                        int x = left + index / geometry.Height, y = top + index % geometry.Height;
-                        if (context.Cell(x, y).WallType == WallID.DirtUnsafe) context.Cell(x, y, true).WallType = RockWall;
-                    }
-                });
-            }
+                    int x = left + index / geometry.Height, y = top + index % geometry.Height;
+                    if (context.Cell(x, y).WallType == WallID.DirtUnsafe) context.Cell(x, y, true).WallType = RockWall;
+                }
+            });
         });
     }
 

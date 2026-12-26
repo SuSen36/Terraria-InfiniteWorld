@@ -25,7 +25,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem
 	private sealed record PackedChunk(int RunCount, byte[] Data);
 	private readonly record struct MapTileData(ushort Type, byte Light, byte Color);
 
-	// 游程直接使用 v2 的字节布局。高熵时用定长值数组限制单块的内存上限。
+	// 游程直接使用v2的字节布局。高熵时用定长值数组限制单块的内存上限。
 	private sealed class MapChunk
 	{
 		internal static readonly MapChunk Empty = new(Array.Empty<byte>(), null);

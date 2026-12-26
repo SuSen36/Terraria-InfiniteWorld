@@ -62,6 +62,6 @@ Core/Systems/                  tModLoader ModSystem 与图格/持久化适配器
 ### 尚未覆盖的兼容性工作
 
 - 现有Infinite世界类型绕开原版`WorldGen`管线，其他模组的地形生成内容（自定义群系、矿脉、结构）不会出现，`description.txt`已声明不兼容；承载该路线的独立世界类型另立课题，见[DEVELOPMENT.md](DEVELOPMENT.md)。
-- 专用模组支持（Magic Storage、Subworld Library、Fargo's Mutant/Souls）与9种语言本地化尚未实现。
+- 专用模组支持（Subworld Library、Fargo's Mutant/Souls）尚未实现。
 
 开发约束、版本门禁与功能目标对照见[DEVELOPMENT.md](DEVELOPMENT.md)，更细的后续TODO见[TODO.md](TODO.md)。

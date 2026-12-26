@@ -10,12 +10,9 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 区块生成管线。管理所有 ChunkGenPass 的注册、插入、替换和执行。
-///
-/// 阶段顺序由 ChunkGenerationStages 的 parent 链表声明式定义，
-/// 其他 Mod 可通过 InsertBefore/InsertAfter 在中间插入自定义 Pass。
+/// 区块生成管线。阶段顺序由ChunkGenerationStages的parent链决定，注册顺序仅由内部构建过程维护。
 /// </summary>
-public class ChunkGenPipeline
+public sealed class ChunkGenPipeline
 {
 	private readonly List<ChunkGenPass> _passes = new();
 	private (int Before, MaterialPass Pass)[]? _materials;
@@ -42,14 +39,15 @@ public class ChunkGenPipeline
 		}
 	}
 
-	// 同步执行期间只有管线能发放读取权。嵌套的来源求值不能继承外层 Pass 的权限。
+	// 同步执行期间只有管线能发放读取权。嵌套的来源求值不能继承外层Pass的权限。
 	[ThreadStatic] private static ChunkGenContext? _executing;
 	[ThreadStatic] private static InputWindow _input;
 
 	internal static InputWindow RequireInput(ChunkGenContext context, int version)
 	{
+		RegionalTerrain region = context.Region;
 		InputWindow input = _input;
-		if (_executing != context || PassLayer.EvaluatingOwner || MaterialPass.Replaying || input.Version != version ||
+		if (_executing != context || PassLayer.EvaluatingIn(region) || MaterialPass.ReplayingIn(region) || input.Version != version ||
 			version == 0 || input.Center != context.RegionOwner)
 			throw new InvalidOperationException($"Invalid pipeline input {version} at {context.Coord}, active {input.Version}.");
 		return input;
@@ -59,7 +57,7 @@ public class ChunkGenPipeline
 	internal static void RequirePlan(RegionalTerrain region, int version)
 	{
 		if ((_executing == null || _executing.Region != region || _input.Version != version ||
-			 PassLayer.EvaluatingOwner || MaterialPass.Replaying))
+			 PassLayer.EvaluatingIn(region) || MaterialPass.ReplayingIn(region)))
 			throw new InvalidOperationException($"Inactive terrain plan {version}, active {_input.Version}.");
 	}
 
@@ -71,13 +69,13 @@ public class ChunkGenPipeline
 	internal static void RequireMudSource(RegionalTerrain region, ChunkCoord key)
 	{
 		{
-			if (_executing == null || _executing.Region != region || MaterialPass.Replaying && !RegionalTileField.FoundationOwner.HasValue)
+			if (_executing == null || _executing.Region != region || MaterialPass.ReplayingIn(region) && !RegionalTileField.FoundationOwner.HasValue)
 				throw new InvalidOperationException($"Inactive jungle source at {key}.");
 			if (RegionalTileField.FoundationOwner is ChunkCoord owner)
 				MudInput.Check(owner, key);
-			else if (_activePass is MudCavesToGrassPass && !PassLayer.EvaluatingOwner)
+			else if (_activePass is MudCavesToGrassPass && !PassLayer.EvaluatingIn(region))
 				MudInput.Check(_executing.RegionOwner, key);
-			else if (!region.Settings.NotTheBees || PassLayer.EvaluatingOwner ||
+			else if (!region.Settings.NotTheBees || PassLayer.EvaluatingIn(region) ||
 				_input.Version != ChunkGenerator.RegionalFinalCleanupVersion)
 				throw new InvalidOperationException($"No jungle source for {ActiveConsumer} at {key}.");
 		}
@@ -111,7 +109,7 @@ public class ChunkGenPipeline
 				// 丛林泥刷按相交块列切片，横向只读刷帧邻页。沙漠重试各自以蜂巢中心为锚。
 				ChunkGenerator.RegionalJungleVersion => new((1, (region.Settings.Height - 1) / height)),
 				ChunkGenerator.RegionalFullDesertVersion => new((1 + (region.Layout.DesertRadius + RegionalTerrain.FrameDepthLimit) / context.Geometry.Width, (region.Settings.Height - 1) / height)),
-				// 任一相交页都可能首次试画整座岛。最下方候选页须能读到第 0 页，反向还须覆盖查底深度。
+				// 任一相交页都可能首次试画整座岛。最下方候选页须能读到第0页，反向还须覆盖查底深度。
 				ChunkGenerator.RegionalFloatingIslandsVersion => new((2, Math.Max(2,
 					Math.Max(region.WorldLayers.Surface, region.SurfaceLow + FloatingIslandsPass.IslandField.Reach) / height))),
 				ChunkGenerator.RegionalMushroomVersion => new((3, 4)),
@@ -141,7 +139,7 @@ public class ChunkGenPipeline
 					(region.SurfaceLow - WetJunglePass.WetDepth) / height)), ExactNeighbors: true),
 				ChunkGenerator.RegionalRemoveWaterFromSandVersion => new((0, Math.Max(0, (region.WorldLayers.Surface - 2) / height -
 					LiquidSettlement.SandDrainTop / height)), ExactNeighbors: true, ExistingCandidatesOnly: true),
-				ChunkGenerator.RegionalLifeCrystalsVersion or ChunkGenerator.RegionalPotsVersion or
+				ChunkGenerator.RegionalLifeCrystalsVersion or
 				ChunkGenerator.RegionalPilesVersion or ChunkGenerator.RegionalMushroomsVersion => new((1, 2)),
 				ChunkGenerator.RegionalStatuesVersion => new((1, 3)),
 				ChunkGenerator.RegionalJungleMudWallsVersion => new((0, 0)),
@@ -150,7 +148,7 @@ public class ChunkGenPipeline
 				ChunkGenerator.RegionalGemCavesVersion => new((2, (region.Settings.Height - 1) / height)),
 				ChunkGenerator.RegionalWallVarietyVersion => new((11, (region.Settings.Height - 1) / height)),
 				ChunkGenerator.RegionalHellforgeVersion => new((1, 2)),
-				ChunkGenerator.RegionalHerbsVersion => new((1, (region.Settings.Height - 1) / height)),
+				ChunkGenerator.RegionalHerbsVersion or ChunkGenerator.RegionalPotsVersion => new((1, (region.Settings.Height - 1) / height)),
 				// 矿带需核对相邻石斑的前一条矿带。倒木预留后继花丛的相交范围。
 				ChunkGenerator.RegionalSurfaceOreAndStoneVersion => new((4, ((int)region.TerrainPassLayers.SurfaceHigh + 128) / height + 1)),
 				ChunkGenerator.RegionalPlaceFallenLogVersion => new((3, region.Settings.Remix ? (region.Settings.Height - 1) / height :
@@ -203,9 +201,14 @@ public class ChunkGenPipeline
 		return contract;
 	}
 
-	public IReadOnlyList<ChunkGenPass> Passes => _passes;
+	public IReadOnlyList<ChunkGenPass> Passes { get; }
 
-	public void AddPass(ChunkGenPass pass)
+	internal ChunkGenPipeline()
+	{
+		Passes = _passes.AsReadOnly();
+	}
+
+	internal void AddPass(ChunkGenPass pass)
 	{
 		if (pass == null) throw new ArgumentNullException(nameof(pass));
 		_passes.Add(pass);
@@ -224,23 +227,13 @@ public class ChunkGenPipeline
 		}
 	}
 
-	public void InsertBefore(string targetName, ChunkGenPass pass)
+	internal void InsertAt(int slot, ChunkTerrainPass.Bound pass)
 	{
-		int index = FindPassIndex(targetName);
 		_materials = null;
-		pass.ExecutionStage = _passes[index].ExecutionStage;
-		_passes.Insert(index, pass);
+		_passes.Insert(slot, pass);
 	}
 
-	public void InsertAfter(string targetName, ChunkGenPass pass)
-	{
-		int index = FindPassIndex(targetName);
-		_materials = null;
-		pass.ExecutionStage = _passes[index].ExecutionStage;
-		_passes.Insert(index + 1, pass);
-	}
-
-	public void ReplacePass(string targetName, ChunkGenPass pass)
+	internal void ReplacePass(string targetName, ChunkGenPass pass)
 	{
 		int index = FindPassIndex(targetName);
 		_materials = null;
@@ -280,26 +273,75 @@ public class ChunkGenPipeline
 						order.Add(before);
 					}
 				}
-				else if (pass is MaterialPass material) materials.Add((before, material));
+				else if (pass is MaterialPass material)
+				{
+					if (pass is ChunkTerrainPass.Bound { Radius: > 0 } addon)
+					{
+						int previous = 0;
+						for (int j = i - 1; j >= 0 && previous == 0; j--) previous = _passes[j].InputVersion;
+						if (previous < ChunkGenerator.RegionalFloatingIslandsVersion || before == int.MaxValue)
+							throw new InvalidOperationException($"{pass.Name} requires a published source and a following terrain layer.");
+						(addon.Previous, addon.Before, addon.Pipeline) = (previous, before, this);
+					}
+					materials.Add((before, material));
+				}
 			}
 			order.Reverse();
 			_inputOrder = order.AsReadOnly();
 			materials.Reverse();
 			_materials = materials.ToArray();
 		}
-		ctx.Materials = _materials;
+		ExecuteRange(ctx, (fromStage, toStage, null));
+	}
+
+	internal TileSnapshot[] ReadEarlierSource(ChunkTerrainPass.Bound consumer, ChunkCoord source)
+	{
+		ChunkGenContext current = _executing ?? throw new InvalidOperationException($"Inactive terrain source for {consumer.Name}.");
+		ChunkGeometry geometry = current.Geometry;
+		long start = geometry.GetChunkStartX(source);
+		RegionalTerrain region = current.TerrainProfile.RegionAt(start);
+		ChunkCoord key = geometry.GetChunkCoord(ChunkGeometry.FloorMod(start, region.Settings.Width), geometry.GetChunkStartY(source));
+		lock (region.GenerationLock)
+		{
+			// 跨旧区借页时，基础图层的读取许可也必须归属来源区域，而不是外层消费者。
+			ChunkGenContext earlier = current;
+			if (region != current.Region)
+			{
+				ChunkData page = new(source, geometry.Width, geometry.Height) { GeneratorVersion = current.Chunk.GeneratorVersion };
+				earlier = new(source, geometry, page, current.Seed, current.BiomeStream, current.MaxTilesY,
+					current.WorldSurfaceBase, current.RockLayerBase, current.WaterLine, current.LavaLine, current.TerrainProfile, current.BiomeBlender);
+				if (region[consumer.Previous] == null) ExecuteRange(earlier, (consumer.ExecutionStage, consumer.ExecutionStage, consumer));
+			}
+			PassLayer previous = region[consumer.Previous] ?? throw new InvalidOperationException($"Missing source before {consumer.Name} at {source}.");
+			_executing = earlier;
+			try
+			{
+				return previous.ReadMaterialSource(key, consumer);
+			}
+			finally
+			{
+				_executing = current;
+			}
+		}
+	}
+
+	private void ExecuteRange(ChunkGenContext ctx, (ChunkGenerationStage From, ChunkGenerationStage To, ChunkGenPass? Stop) range)
+	{
+		(ChunkGenContext? parent, InputWindow window, ChunkGenPass? caller) = (_executing, _input, _activePass);
+		ctx.Materials = _materials!;
 		_executing = ctx;
 		try
 		{
 			int cursor = 0;
-			foreach (ChunkGenerationStage stage in ChunkGenerationStages.GetStagesBetween(ChunkGenerationStage.Uninitialized, toStage))
+			foreach (ChunkGenerationStage stage in ChunkGenerationStages.GetStagesBetween(ChunkGenerationStage.Uninitialized, range.To))
 			{
-				ctx.IsPreparingInput = ChunkGenerationStages.IsOrAfter(fromStage, stage);
+				ctx.IsPreparingInput = ChunkGenerationStages.IsOrAfter(range.From, stage);
 
 				int start = cursor;
 				while (cursor < _passes.Count && _passes[cursor].ExecutionStage == stage)
 				{
 					ChunkGenPass pass = _passes[cursor++];
+					if (pass == range.Stop) break;
 					if (ctx.IsPreparingInput && pass.InputVersion == 0) continue;
 					if (ctx.IsPreparingInput && (pass.InputVersion < ChunkGenerator.RegionalFloatingIslandsVersion
 						? pass.InputVersion < ctx.Region.NextFoundationInput : ctx.Region[pass.InputVersion] != null)) continue;
@@ -332,9 +374,7 @@ public class ChunkGenPipeline
 		}
 		finally
 		{
-			_input = default;
-			_activePass = null;
-			_executing = null;
+			(_executing, _input, _activePass) = (parent, window, caller);
 		}
 	}
 

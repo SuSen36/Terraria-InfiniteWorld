@@ -62,7 +62,7 @@ public sealed class InfiniteWorldTownNpcHome : GlobalNPC
 		EnsureInitializedFromCurrentLocal(npc, state.Layout!);
 		if (npc.homeless)
 		{
-			// 出窗时 ApplyProjectedHome 写入的是投影哨兵，局部房间表不能据此撤销全局住房。
+			// 出窗时ApplyProjectedHome写入的是投影哨兵，局部房间表不能据此撤销全局住房。
 			bool projected = npc.homeTileY == -1 && _hasHomeTruth && !state.Layout!.ContainsGlobal(_homeGlobalX, _homeTileY);
 			if (!projected && !WorldGen.TownManager.HasRoomQuick(npc.type))
 			{

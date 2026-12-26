@@ -64,7 +64,7 @@ public sealed class BeachesPass : BiomePass
         }
     }
 
-    // 母本最外侧的陡降段含左端 31 列、右端 30 列。连续海盆只使用自然岸坡和床厚。
+    // 母本最外侧的陡降段含左端31列、右端30列。连续海盆只使用自然岸坡和床厚。
     internal static (double Depth, int Bed)[] HalfProfile(Random random, (int Width, int Edge, bool Florida) half)
     {
         (double Depth, int Bed)[] columns = new (double, int)[half.Width];
@@ -100,7 +100,7 @@ public sealed class BeachesPass : BiomePass
     /// <summary>气候格定义完整海盆，区域只持有相交引用，剖面按横向区块页采样。</summary>
     internal sealed class OceanBasin
     {
-        // 与 BiomeStream.FindClimateSegment 的气候格对齐，岸宽从中心返回的海洋区间推导。
+        // 与BiomeStream.FindClimateSegment的气候格对齐，岸宽从中心返回的海洋区间推导。
         private const int ClimateWidth = BiomeStream.RegionWidth;
         private const int PageWidth = ChunkGeometry.DefaultWidth;
         private const int WaterSalt = 7503;
@@ -155,17 +155,21 @@ public sealed class BeachesPass : BiomePass
             return Intersects(region.Profile, (origin + interval.Left, origin + interval.Right));
         }
 
-        internal static bool Intersects(TerrainProfile profile, (Int128 Left, Int128 Right) interval)
+        internal static bool Intersects(TerrainProfile profile, (Int128 Left, Int128 Right) interval) =>
+            FirstOverlap(profile, interval).HasValue;
+
+        internal static (Int128 Left, Int128 Right)? FirstOverlap(TerrainProfile profile, (Int128 Left, Int128 Right) interval)
         {
             long first = ChunkGeometry.FloorDiv((long)Int128.Max(long.MinValue, interval.Left - BiomeStream.MaxBeachRadius), ClimateWidth);
             long last = ChunkGeometry.FloorDiv((long)Int128.Min(long.MaxValue, interval.Right - 1 + BiomeStream.MaxBeachRadius), ClimateWidth);
-            bool found = false;
-            for (long index = first; !found && index <= last; index++)
+            (Int128 Left, Int128 Right)? found = null;
+            for (long index = first; !found.HasValue && index <= last; index++)
             {
                 long center = index * ClimateWidth + ClimateWidth / 2;
                 if (profile.ClimateAt(center).Type != BiomeType.Ocean) continue;
                 int radius = BiomeStream.OceanExtent(profile.Regions!, center).Radius;
-                found = (Int128)center - radius < interval.Right && (Int128)center + radius > interval.Left;
+                Int128 left = (Int128)center - radius, right = (Int128)center + radius;
+                if (left < interval.Right && right > interval.Left) found = (left, right);
             }
             return found;
         }

@@ -53,27 +53,19 @@ public sealed class StalacPass : ChunkGenPass
                     ReadOnlySpan<ulong> saplings = index.Column(FinalMask.Sapling, x);
                     ReadOnlySpan<ulong> ground = index.Column(FinalMask.GemGround, x);
                     // 实心宝石树地基上方若仍是地基，树干净空必然不足。保留字边界的上下邻格。
-                    ulong candidates = 0;
-                    for (int y = surface; y < settings.Height - 20; y++)
+                    int bottom = settings.Height - 20;
+                    for (int word = surface >> 6; word * 64 < bottom; word++)
                     {
+                        ulong aboveTypes = (typed[word] << 1) | (word == 0 ? 0 : typed[word - 1] >> 63);
+                        ulong belowTypes = (typed[word] >> 1) | (word + 1 == typed.Length ? 0 : typed[word + 1] << 63);
+                        ulong covered = (ground[word] << 1) | (word == 0 ? 0 : ground[word - 1] >> 63);
+                        ulong trees = saplings[word] | (ground[word] & ~covered);
+                        ulong candidates = trees | (~active[word] & (aboveTypes | typed[word] | belowTypes));
+                        if (word == surface >> 6) candidates &= ulong.MaxValue << (surface & 63);
+                        for (; candidates != 0; candidates &= candidates - 1)
                         {
-                            if (y == surface || (y & 63) == 0)
-                            {
-                                int word = y >> 6;
-                                ulong above = (typed[word] << 1) | (word == 0 ? 0 : typed[word - 1] >> 63);
-                                ulong below = (typed[word] >> 1) | (word + 1 == typed.Length ? 0 : typed[word + 1] << 63);
-                                ulong covered = (ground[word] << 1) | (word == 0 ? 0 : ground[word - 1] >> 63);
-                                candidates = saplings[word] | (ground[word] & ~covered) | (~active[word] & (above | typed[word] | below));
-                                candidates &= ulong.MaxValue << (y & 63);
-                            }
-                            if (candidates == 0)
-                            {
-                                y |= 63;
-                                continue;
-                            }
-                            y = (y & ~63) + BitOperations.TrailingZeroCount(candidates);
-                            candidates &= candidates - 1;
-                            if (y >= settings.Height - 20) break;
+                            int y = word * 64 + BitOperations.TrailingZeroCount(candidates);
+                            if (y >= bottom) break;
                             if ((alwaysTryTree || source.HashRange(y, TreeChance, 0, 5) == 0) &&
                                 (input.TryGetEdit((x, y), out TileSnapshot treeBase)
                                     ? treeBase.TileType == 590 || treeBase.HasTile && settings.StructureRules.IsGemTreeGround(treeBase.TileType)
@@ -82,16 +74,18 @@ public sealed class StalacPass : ChunkGenPass
                             {
                                 ShimmerPass.GrowShimmerTree(input, (ushort)source.HashRange(y, TreeType, 583, 590), x, y);
                             }
-                            if (source.HashRange(y, TightChance, 0, 5) != 0) continue;
-                        }
-                        if ((coast && y <= oceanBottom || Has(FinalMask.Active, (x, y)))) continue;
-                        if (Has(FinalMask.Typed, (x, y - 1)) || Has(FinalMask.Typed, (x, y + 1)) || Has(FinalMask.Typed, (x, y)))
-                        {
-                            ref readonly TileSnapshot above = ref input.Cell(x, y - 1);
-                            ref readonly TileSnapshot below = ref input.Cell(x, y + 1);
-                            if (CanLevel(above.TileType) && !below.HasTile) input.Cell(x, y - 1, true).Slope = 0;
-                            if (CanLevel(below.TileType) && !above.HasTile) input.Cell(x, y + 1, true).Slope = 0;
-                            input.PlaceTight(x, y);
+                            if (coast && y <= oceanBottom || source.HashRange(y, TightChance, 0, 5) != 0) continue;
+                            if (Has(FinalMask.Active, (x, y))) continue;
+                            if (Has(FinalMask.Typed, (x, y - 1)) || Has(FinalMask.Typed, (x, y + 1)) || Has(FinalMask.Typed, (x, y)))
+                            {
+                                ref readonly TileSnapshot above = ref input.Cell(x, y - 1);
+                                ref readonly TileSnapshot below = ref input.Cell(x, y + 1);
+                                if (CanLevel(above.TileType) && !below.HasTile) input.Cell(x, y - 1, true).Slope = 0;
+                                if (CanLevel(below.TileType) && !above.HasTile) input.Cell(x, y + 1, true).Slope = 0;
+                                // 倒挂与直立都需要一侧实心、另一侧空。空格可能残留165，仍须让CheckTight处理。
+                                if (above.HasTile != below.HasTile || input.Cell(x, y).TileType == TileID.Stalactite)
+                                    input.PlaceTight(x, y);
+                            }
                         }
                     }
 
@@ -107,19 +101,20 @@ public sealed class StalacPass : ChunkGenPass
                         {
                             int y = word * 64 + BitOperations.TrailingZeroCount(rows);
                             if (y < 5 || y >= surface) continue;
-                            ushort ceiling = input.Cell(x, y - 1).TileType;
-                            if (ceiling is 147 or 161 && (source.HashRange(y, SurfaceIce, 0, 5)) == 0)
-                            {
-                                if (!input.Cell(x, y).HasTile && !input.Cell(x, y + 1).HasTile) input.Cell(x, y - 1, true).Slope = 0;
-                                input.PlaceTight(x, y);
-                                ceiling = input.Cell(x, y - 1).TileType;
-                            }
-                            if (ceiling is 25 or 203 && (source.HashRange(y, SurfaceCeiling, 0, 5)) == 0)
+                            // 三个坐标域互不消耗随机流，落选时不借页。冰锥放置后仍须重读顶格。
+                            bool tryIce = source.HashRange(y, SurfaceIce, 0, 5) == 0;
+                            bool tryCeiling = source.HashRange(y, SurfaceCeiling, 0, 5) == 0;
+                            if (tryIce && input.Cell(x, y - 1).TileType is 147 or 161)
                             {
                                 if (!input.Cell(x, y).HasTile && !input.Cell(x, y + 1).HasTile) input.Cell(x, y - 1, true).Slope = 0;
                                 input.PlaceTight(x, y);
                             }
-                            if (input.Cell(x, y + 1).TileType is 25 or 203 && (source.HashRange(y, SurfaceFloor, 0, 5)) == 0)
+                            if (tryCeiling && input.Cell(x, y - 1).TileType is 25 or 203)
+                            {
+                                if (!input.Cell(x, y).HasTile && !input.Cell(x, y + 1).HasTile) input.Cell(x, y - 1, true).Slope = 0;
+                                input.PlaceTight(x, y);
+                            }
+                            if (source.HashRange(y, SurfaceFloor, 0, 5) == 0 && input.Cell(x, y + 1).TileType is 25 or 203)
                             {
                                 if (!input.Cell(x, y).HasTile && !input.Cell(x, y - 1).HasTile) input.Cell(x, y + 1, true).Slope = 0;
                                 input.PlaceTight(x, y);

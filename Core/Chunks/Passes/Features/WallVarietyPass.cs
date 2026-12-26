@@ -57,7 +57,7 @@ public sealed class WallVarietyPass : ChunkGenPass
             int[] marks = new int[SearchSide * SearchSide];
             Dictionary<int, int>? outside = null;
             int left = 0, top = 0, generation = 0;
-            // 最长单格通道也受 FloodFill 容量约束，外缘与墙帧再各占一格。
+            // 最长单格通道也受FloodFill容量约束，外缘与墙帧再各占一格。
             input.BindColumns((Capacity + 2, 0, height), column =>
             {
                 foreach ((int? candidateX, Random random) in FeatureSources.Attempts(input, (0, 300.0 * settings.Height / 5040000.0, -1), column))
@@ -135,7 +135,7 @@ public sealed class WallVarietyPass : ChunkGenPass
                     }
                     if (head < tail) continue;
 
-                    // FloodFill 以 y-1 为原点，OuterOutline 按 y 投影。重复的外缘写入也会重抽墙帧。
+                    // FloodFill以y-1为原点，OuterOutline按y投影。重复的外缘写入也会重抽墙帧。
                     for (int i = 0; i < count; i++)
                     {
                         Point cell = shape[i];

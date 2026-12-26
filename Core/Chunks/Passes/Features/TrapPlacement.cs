@@ -113,7 +113,7 @@ internal static class TrapPlacement
         if (protectedSupport && TileID.Sets.IsATreeTrunk[above.TileType]) protectedSupport = !(above.FrameX == 66 && above.FrameY is >= 0 and <= 44 || above.FrameX == 88 && above.FrameY is >= 66 and <= 110 || above.FrameY >= 198);
         if(current.HasTile && !protectedSupport)
         {
-            // 每一颗碎屑均由建图 RNG 选择材质，专服也会消耗。
+            // 每一颗碎屑均由建图RNG选择材质，专服也会消耗。
             if (current.TileType == 25 || current.TileType == 31 && current.FrameX < 36)
                 for (int particle = 0; particle < 10; particle++) random.Next(2);
             ref TileSnapshot tile=ref inputLayer.Cell(x,y,true);tile.HasTile=tile.HalfBlock=tile.Inactive=false;

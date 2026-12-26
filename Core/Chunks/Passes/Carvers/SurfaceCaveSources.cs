@@ -20,7 +20,7 @@ internal sealed class SurfaceCaveSources : TrajectoryColumns<Dictionary<int, Lis
 
     internal SurfaceCaveSources(RegionalTerrain region) : base(region)
     {
-        // 湿隧道每步最多 (1.5 + 1) × 0.6 格。干隧道只从主干分叉，末端笔刷不推进主干。
+        // 湿隧道每步最多 (1.5 + 1) × 0.6格。干隧道只从主干分叉，末端笔刷不推进主干。
         const int wetReach = 29 * 14 * 3 / 2 + 10;
         const int dryTrunk = 8 * 19 * 3 / 2;
         const int dryBranch = 59; // ceil(49 × (0.99 + 1) × 0.6)
@@ -31,7 +31,7 @@ internal sealed class SurfaceCaveSources : TrajectoryColumns<Dictionary<int, Lis
         Domain = ((reach + SourceWidth - 1) / SourceWidth, ChunkGenerator.RegionalSurfaceCavesVersion, SourceSalt);
         ChunkGeometry geometry = new();
         _columns = new ILookup<ChunkCoord, KeyValuePair<(int X, int Y), SurfaceCut>>[(region.Settings.Width + SourceWidth - 1) / SourceWidth];
-        // PrepareColumn 在同一把锁内按来源顺序合并并发布，读者只能看到完整的一列。
+        // PrepareColumn在同一把锁内按来源顺序合并并发布，读者只能看到完整的一列。
         OnReady = range =>
         {
             _columns[range.Left / SourceWidth] = _merged.ToLookup(edit => geometry.GetChunkCoord(edit.Key.X, edit.Key.Y));

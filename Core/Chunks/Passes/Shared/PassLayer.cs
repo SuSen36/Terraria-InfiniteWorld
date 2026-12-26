@@ -17,7 +17,7 @@ using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 
 // 只保存当层的稀疏改动。跨层交接的是同一块前态，不能在已发布的层继续写入。
-internal class PassLayer : RegionalTileField, IRegionalPassContext
+internal partial class PassLayer : RegionalTileField, IRegionalPassContext
 {
     public RegionalTerrain Region => _region;
     public Random Random { get => _random; internal set => _random = value; }
@@ -111,14 +111,14 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
     internal bool _breakingUnderworldDecoration;
 
     [ThreadStatic] private static PassLayer? _evaluating;
-    internal static bool EvaluatingOwner => _evaluating != null;
+    internal static bool EvaluatingIn(RegionalTerrain region) => _evaluating?._region == region;
 
     internal PassLayer(RegionalTileField previous, int version, int targetVersion, ChunkGenPipeline.InputContract contract, Random? sourceRandom = null) : base(previous,
         version >= ChunkGenerator.RegionalVinesVersion && version == targetVersion
             ? new FinalCleanupPass.FinalGenerationRandom(previous._region._regionSeed) : sourceRandom, contract.Tiles)
     {
         Contract = contract;
-        // 结构试写与主层共用前态缓存，归还的块必须已执行同一组材料 Pass。
+        // 结构试写与主层共用前态缓存，归还的块必须已执行同一组材料Pass。
         if (previous is PassLayer parent) Materials = parent.Materials;
         _version = version;
         _isFinalLayer = version == targetVersion;
@@ -155,7 +155,7 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
         JungleBlock? block = _blocks[BufferSlot(colSlot + rowSlot)];
         int index = colCell + rowCell;
         bool edited = block != null && block.Dirty[index];
-        tile = edited ? block!.Tiles[index] : default;
+        tile = edited ? block!.At(index) : default;
         return edited;
     }
 
@@ -166,7 +166,7 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
         (int rowSlot, int rowCell) = _rowIndex[y];
         bool? active = null;
         if (_blocks[BufferSlot(colSlot + rowSlot)] is JungleBlock block)
-            active = block.Tiles[colCell + rowCell].HasTile;
+            active = block.At(colCell + rowCell).HasTile;
         else if (_region._latePassIndex is { Final: { TracksActive: true } final } late && late.Owners.Contains(_geometry.GetChunkCoord(x, y)))
             active = final.Has(FinalMask.Active, x, y);
         else if (SkipOpenSky(x, y) != y) active = false;
@@ -361,6 +361,8 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
     private Action<IRegionalPassContext, ChunkCoord>? _applyOwner;
     internal Dictionary<ChunkCoord, ulong[]>? SlushBorders;
     internal Action<ChunkCoord, Action<int, int>>? VisitFootprint;
+    // 锚点只触发尚未试画的结构。试画后按实际裁片交接，不把寻址范围当成改格。
+    internal Action<Action<int, int>>? VisitAnchors;
     internal Action<Action<int, int>>? VisitSources;
     internal Rectangle PendingLiquidBounds { get; private set; }
 
@@ -416,7 +418,7 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
         }
     }
 
-    // 候选只做坐标计算。HasCandidates 在设置 TargetSlot 前也会被前态快照的读者计数调用。
+    // 候选只做坐标计算。HasCandidates在设置TargetSlot前也会被前态快照的读者计数调用。
     internal IEnumerable<(int X, long Band, int Seed)> IntersectingBands(ChunkCoord owner, (int Spacing, int Separation, int Reach) bounds)
     {
         int start = checked((int)_geometry.GetChunkStartX(owner));
@@ -444,12 +446,35 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
     internal readonly record struct SourceBand(long Index, int Left);
 
     internal Action<SourceBand>? DrawBoundary;
-    internal int CleanupLiquidEvents { get; private set; }
+    internal (int HalfWidth, int RightOverhang)? BoundaryColumns;
+    private int _cleanupLiquidEvents;
+
+    // 草化只继承清理的入队数。缺失的试画止于清理层，不能用草化的 Cell 连带生成陶罐和熔炉。
+    internal int ReadCleanupLiquidEvents()
+    {
+        if (_version != ChunkGenerator.RegionalSpreadingGrassVersion || Published)
+            throw new InvalidOperationException($"Invalid cleanup consumer {_version}.");
+        ChunkGenPipeline.RequirePlan(_region, _version);
+        PassLayer cleanup = _region.RequireLayer(ChunkGenerator.RegionalQuickCleanupVersion);
+        int last = _slotCount / _rows;
+        int row = _geometry.GetChunkCoord(0, _region.WorldLayers.Surface).Y;
+        for (int band = 0; !cleanup._drawsComplete && band <= last; band++)
+        {
+            if (cleanup.HasProjection(band)) continue;
+            ChunkCoord owner = new(Math.Min(band, last - 1), row);
+            JungleBlock block = cleanup.ReadOwnerInputBefore(owner, (cleanup._version, owner));
+            cleanup.MaterializeOwner(owner, (block, null));
+            OwnerInput cached = _region.OwnerInputs[owner];
+            if (cached.Block == null && _region.AcceptsOwnerInputs)
+                (cached.Version, cached.Block) = (cleanup._version, block);
+        }
+        return cleanup._cleanupLiquidEvents;
+    }
 
     // 只登记稀疏起点与其可能写入的矩形。一个起点只试画一次，邻块按同一顺序消费裁片。
     internal readonly record struct Site(Rectangle Bounds, int Seed, Action Draw);
 
-    // 有序候选限于当前锚点的读写带。工作页沿用唯一的 owner 缓存，不另外复制图格。
+    // 有序候选限于当前锚点的读写带。工作页沿用唯一的owner缓存，不另外复制图格。
     private readonly List<ChunkCoord> _eventOwners = new();
     internal IReadOnlyList<ChunkCoord> EventOwners => _eventOwners;
 
@@ -496,7 +521,7 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
         }
     }
 
-    internal void BindSites(List<Site> sites)
+    internal void BindSites(List<Site> sites, bool resolveAnchors = false)
     {
         // 开口排液可沿竖井落到底部，并向两侧各走一页；须把落点也登记给目标块。
         bool release = _version is ChunkGenerator.RegionalIceVersion or ChunkGenerator.RegionalJungleChestsPlacementVersion or ChunkGenerator.RegionalWaterChestsVersion
@@ -522,10 +547,9 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
                 ids.Add(id);
             }
         }
-        if (_version is ChunkGenerator.RegionalShimmerVersion or ChunkGenerator.RegionalPyramidsVersion or
-            ChunkGenerator.RegionalHivesVersion or ChunkGenerator.RegionalJungleChestsVersion)
+        if (resolveAnchors)
         {
-            VisitSources = visit =>
+            VisitAnchors = visit =>
             {
                 for (int id = 0; id < sites.Count; id++)
                 {
@@ -578,6 +602,7 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
             if (!_drawsComplete && _slices.Count == sites.Count)
             {
                 PendingLiquidBounds = default;
+                VisitAnchors = null;
                 _drawsComplete = true;
                 _sources.Clear();
             }
@@ -674,6 +699,25 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
         });
     }
 
+    // 声明了只读写带内列的来源，试画页只需复制相交列。裁片仍只收集实际写入的格子。
+    private JungleBlock RentTrialPage(JungleBlock source, long column)
+    {
+        JungleBlock page = _region.TrialBlocks.TryPop(out JungleBlock? spare) ? spare : new(trial: true);
+        int width = _geometry.Width;
+        int first = 0, end = width;
+        if (BoundaryColumns is { } band)
+        {
+            bool edge = TrialId < 0;
+            int center = checked((int)((edge ? ~TrialId : TrialId) - column) * width) + (edge ? width / 2 : 0);
+            int radius = edge ? band.HalfWidth : width / 2 - band.HalfWidth;
+            first = Math.Clamp(center - radius, 0, width);
+            end = Math.Clamp(center + radius + band.RightOverhang, 0, width);
+        }
+        int index = first * _geometry.Height;
+        source.Tiles.AsSpan(index, (end - first) * _geometry.Height).CopyTo(page.Tiles.AsSpan(index));
+        return page;
+    }
+
     // 仅在空白试画页上叠加交界的前态。图格、刷帧和入队仍由原裁片提交一次。
     private void BorrowBoundary(int column)
     {
@@ -684,9 +728,8 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
             JungleBlock block = _blocks[buffer] ??= LoadInput(owner);
             if (!block.IsTrial)
             {
-                JungleBlock copy = _region.TrialBlocks.TryPop(out JungleBlock? spare) ? spare : new(trial: true);
-                block.Tiles.CopyTo(copy.Tiles, 0);
-                _blocks[buffer] = block = copy;
+                if (BorrowedInputs != null) BorrowedInputs[buffer] = block;
+                _blocks[buffer] = block = RentTrialPage(block, column);
             }
             foreach ((int index, TileSnapshot tile) in slice.Edits) block.Tiles[index] = tile;
         }
@@ -706,22 +749,20 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
         Dictionary<ChunkCoord, CandidateSlice> slices = new();
         int middle = _blocks.Length >> 1;
         JungleBlock target = _blocks[middle]!;
-        if (_version is ChunkGenerator.RegionalCaveWallsVersion or ChunkGenerator.RegionalSpiderCavesVersion or ChunkGenerator.RegionalQuickCleanupVersion)
+        if (_version is ChunkGenerator.RegionalCaveWallsVersion or ChunkGenerator.RegionalSpiderCavesVersion or ChunkGenerator.RegionalQuickCleanupVersion or ChunkGenerator.RegionalPotsVersion)
             BorrowedInputs ??= new JungleBlock?[_blocks.Length];
-        JungleBlock scratch = _region.TrialBlocks.TryPop(out JungleBlock? spare) ? spare : new(trial: true);
-        target.Tiles.CopyTo(scratch.Tiles, 0);
-        _blocks[middle] = scratch;
-        // 邻页的 CheckingLiquid 和入队事件必须随同一裁片交接，不能由首个试画者决定归属。
-        TrialWater = new();
         TrialId = id;
+        _blocks[middle] = RentTrialPage(target, owner.X);
+        // 邻页的CheckingLiquid和入队事件必须随同一裁片交接，不能由首个试画者决定归属。
+        TrialWater = new();
         draw();
         (int rx, int ry) = SourceRadius!.Value;
         int stride = 2 * ry + 1;
         for (int slot = 0; slot < _blocks.Length; slot++)
         {
             if (_blocks[slot] is not { IsTrial: true } block) continue;
-            // 只读历史页可留给下一个来源，生命周期仍由本次 MaterializeOwner 的 NeighborSlots 截止。
-            if (BorrowedInputs != null && slot != middle && block.Modified.Count == 0) continue;
+            // 只读历史页可留给下一个来源，生命周期仍由本次MaterializeOwner的NeighborSlots截止。
+            if (BorrowedInputs != null && BorrowedInputs[slot] == null && slot != middle && block.Modified.Count == 0) continue;
             if (block.Modified.Count > 0)
             {
                 ChunkCoord destination = new(owner.X + slot / stride - rx, owner.Y + slot % stride - ry);
@@ -729,15 +770,13 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
                 for (int i = 0; i < entries.Length; i++)
                 {
                     int index = block.Modified[i];
-                    entries[i] = (index, block.Tiles[index]);
+                    entries[i] = (index, block.At(index));
                 }
                 slices.Add(destination, new CandidateSlice(entries, TrialWater.GetValueOrDefault(destination)));
-                block.Dirty.SetAll(false);
-                block.Modified.Clear();
             }
             _blocks[slot] = BorrowedInputs?[slot];
             if (BorrowedInputs != null) BorrowedInputs[slot] = null;
-            block.MaterialsBefore = 0;
+            block.ResetTrial();
             if (_region.TrialBlocks.Count < MaxTrialBlocks) _region.TrialBlocks.Push(block);
         }
         // 刷帧可仅入队而未改格，仍要按事件所在页提交一次。
@@ -746,7 +785,7 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
             if (events.Count == 0) continue;
             slices.TryAdd(destination, new CandidateSlice([], events));
             // 试画一次即确定事件数；裁片交给哪个目标、何时提交都不再改变总量。
-            if (_version == ChunkGenerator.RegionalQuickCleanupVersion) CleanupLiquidEvents += events.Count;
+            if (_version == ChunkGenerator.RegionalQuickCleanupVersion) _cleanupLiquidEvents += events.Count;
         }
         TrialWater = null;
         _blocks[middle] = target;
@@ -796,8 +835,8 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
         Published = true;
     }
 
-    // 已求值的来源由 Changes 提供准确改格，其余仅向索引提交候选，不取图格前态。
-    internal void VisitCandidates(Action<int, int> visit, bool wetOnly = false)
+    // 已求值的来源由Changes提供准确改格，其余仅向索引提交候选，不取图格前态。
+    internal void VisitCandidates(Action<int, int>? visit, Action<int, int>? wet = null)
     {
         // 试画完但尚未提交的格子也属于候选；仅提交坐标，最终材料由消费者按版本读取。
         foreach (Dictionary<ChunkCoord, CandidateSlice> pending in _slices.Values)
@@ -806,15 +845,23 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
             if (_evaluated.Contains(owner)) continue;
             int left = checked((int)_geometry.GetChunkStartX(owner)), top = _geometry.GetChunkStartY(owner);
             foreach ((int index, TileSnapshot tile) in slice.Edits)
-                if (!wetOnly || tile.LiquidAmount != 0) visit(left + index / _geometry.Height, top + index % _geometry.Height);
+            {
+                int x = left + index / _geometry.Height, y = top + index % _geometry.Height;
+                visit?.Invoke(x, y);
+                if (tile.LiquidAmount != 0) wet?.Invoke(x, y);
+            }
         }
-        // 已试画的来源只交接实际湿格；尚未试画时仍须保留可能的落点，由读者按前态复核。
-        if ((!wetOnly || !_drawsComplete) && _candidates != null && VisitFootprint != null)
+        // 湿列只取实际含液格；尚未试画时仍保留可能的落点，由读者按前态复核。
+        if (_candidates != null && VisitFootprint != null)
         {
             foreach (ChunkCoord owner in _candidates)
-                if (!_evaluated.Contains(owner)) VisitFootprint(owner, visit);
+            {
+                if (_evaluated.Contains(owner)) continue;
+                if (visit != null) VisitFootprint(owner, visit);
+                if (!_drawsComplete && wet != null) VisitFootprint(owner, wet);
+            }
         }
-        else if (!wetOnly && VisitSources != null)
+        else if (visit != null && VisitSources != null)
         {
             VisitSources((x, y) =>
             {
@@ -853,7 +900,9 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
     private readonly Dictionary<int, (JungleBlock.Snapshot Snapshot, int Readers)> _sources = new();
     private readonly List<int> _expiredSources = new();
     private bool _drawsComplete;
-    private const int MaxTrialBlocks = 3 * 3 - 1;
+    // 跨页试画与嵌套的前态生产者共用页池。回收上限至少容纳一条来源带覆盖的两列，
+    // 否则生产者归还时会丢掉外层刚复用的页，下一条带又得逐页分配。
+    private int MaxTrialBlocks => Math.Max(3 * 3 - 1, 2 * _rows);
 
     private JungleBlock.Snapshot? MaterializeOwner(ChunkCoord owner, (JungleBlock Block, JungleBlock.Snapshot? Frozen) page)
     {
@@ -899,9 +948,7 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
             {
                 if (_blocks[neighbor] is { IsTrial: true } trial && _region.AcceptsOwnerInputs && _region.TrialBlocks.Count < MaxTrialBlocks)
                 {
-                    trial.Dirty.SetAll(false);
-                    trial.Modified.Clear();
-                    trial.MaterialsBefore = 0;
+                    trial.ResetTrial();
                     _region.TrialBlocks.Push(trial);
                 }
                 _blocks[neighbor] = null;
@@ -924,6 +971,7 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
                 _neighbors = null;
                 HasCandidates = null;
                 NeedsDraw = null;
+                VisitAnchors = null;
                 VisitSources = null;
                 _applyOwner = null;
                 VisitFootprint = null;
@@ -1037,10 +1085,16 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
             (uint)x >= _settings.Width || (uint)y >= _region.WorldLayers.Surface)
             throw new InvalidOperationException($"Invalid wall candidate ({x},{y}) for layer {_version}.");
         ChunkCoord key = _geometry.GetChunkCoord(x, y);
-        JungleBlock block = ReadOwnerInputBefore(key, (_version, null), wallCandidate: true);
-        ObserveOwnerInput(key, block);
-        OwnerInput input = _region.OwnerInputs[key];
-        if (_region.AcceptsOwnerInputs && input.Block == null) (input.Version, input.Block) = (_version - 1, block);
+        // 同一页的后续候选可以直接读已推进到本层入口的工作页，不能借历史版本的装饰位。
+        _region.OwnerInputs.TryGetValue(key, out OwnerInput? input);
+        JungleBlock? block = input?.Block;
+        if (input == null || block == null || input.Version != _version - 1 || block.MaterialsBefore != _version)
+        {
+            block = ReadOwnerInputBefore(key, (_version, null), wallCandidate: true);
+            ObserveOwnerInput(key, block);
+            input = _region.OwnerInputs[key];
+            if (_region.AcceptsOwnerInputs && input.Block == null) (input.Version, input.Block) = (_version - 1, block);
+        }
         return block.Tiles[_geometry.GetLocalX(x) * _geometry.Height + _geometry.GetLocalY(y)].WallType == WallID.DirtUnsafe;
     }
 
@@ -1080,6 +1134,8 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
         private readonly PassLayer _coast;
         private readonly long _column;
         private readonly Dictionary<ChunkCoord, JungleBlock> _sources = new();
+        // 两遍滑沙只交替读当前列与落点列，连续行在同一借页内直接寻址。
+        private readonly (int X, int Top, int Offset, TileSnapshot[]? Tiles)[] _columns = new (int, int, int, TileSnapshot[]?)[2];
         private bool _finished;
 
         internal SandColumn(PassLayer coast)
@@ -1094,6 +1150,10 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
         internal TileSnapshot Read(int x, int y)
         {
             ChunkGeometry geometry = _coast._geometry;
+            ref (int X, int Top, int Offset, TileSnapshot[]? Tiles) cached = ref _columns[x & 1];
+            if (cached.X == x && (uint)(y - cached.Top) < geometry.Height && cached.Tiles != null &&
+                (uint)y < _coast._settings.Height && MaterialPass.SandOwner(_coast._region).X == _column)
+                return cached.Tiles[cached.Offset + y];
             ChunkCoord key = geometry.GetChunkCoord(x, y);
             if (_finished || MaterialPass.SandOwner(_coast._region).X != _column || Math.Abs(key.X - _column) > 1 ||
                 (uint)x >= _coast._settings.Width || (uint)y >= _coast._settings.Height)
@@ -1103,7 +1163,9 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
                 block = _coast.ReadOwnerInputBefore(key, (ChunkGenerator.RegionalGemsVersion, null));
                 _sources.Add(key, block);
             }
-            return block.Tiles[geometry.GetLocalX(x) * geometry.Height + geometry.GetLocalY(y)];
+            int top = geometry.GetChunkStartY(key);
+            cached = (x, top, geometry.GetLocalX(x) * geometry.Height - top, block.Tiles);
+            return cached.Tiles[cached.Offset + y];
         }
 
         internal void Finish()
@@ -1118,16 +1180,26 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
                     (input.Version, input.Block) = (_coast._version, block);
             }
             _sources.Clear();
+            Array.Clear(_columns);
             _finished = true;
         }
     }
 
-    private JungleBlock ReadOwnerInputBefore(ChunkCoord key, (int Version, ChunkCoord? Center) request, bool wallCandidate = false)
+    // 只借上一已发布层的结果。当前材料及后继永远不能进入自己的邻域前态。
+    internal TileSnapshot[] ReadMaterialSource(ChunkCoord key, ChunkTerrainPass.Bound consumer)
+    {
+        if (!Published || consumer.Previous != _version || consumer.Before <= _version || consumer.Radius == 0)
+            throw new InvalidOperationException($"Invalid material input {consumer.Name} after {_version}.");
+        return ReadOwnerInputBefore(key, (consumer.Before, null), until: consumer).Tiles;
+    }
+
+    private JungleBlock ReadOwnerInputBefore(ChunkCoord key, (int Version, ChunkCoord? Center) request, bool wallCandidate = false,
+        ChunkTerrainPass.Bound? until = null)
     {
         int version = request.Version;
-        if (version != _version && !(Published && _version == ChunkGenerator.RegionalBeachesVersion && version == ChunkGenerator.RegionalGemsVersion))
+        if (until == null && version != _version && !(Published && _version == ChunkGenerator.RegionalBeachesVersion && version == ChunkGenerator.RegionalGemsVersion))
             throw new ArgumentOutOfRangeException(nameof(request));
-        // 借用、历史回读和普通 Cell 共用检查。检查早于缓存、来源游标和材料登记。
+        // 借用、历史回读和普通Cell共用检查。检查早于缓存、来源游标和材料登记。
         if (key.X < 0 || key.X >= _slotCount / _rows || (uint)key.Y >= _rows)
             throw new InvalidOperationException($"Invalid input before {version} at {key} for layer {_version}.");
         if (version == _version && !wallCandidate)
@@ -1157,8 +1229,8 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
         List<OwnerWrite>? writes = cached.Writes;
         // 来源按注册顺序直接交接，只向实际提供坐标求值的阶段询问本块。
         IReadOnlyList<PassLayer> sources = _region.CoordinateSources;
-        // 邻块仅作试读。若越过的层未改过它，已有快照就是所需前态，试写仍由 Cell 隔离。
-        bool unchanged = TargetSlot >= 0 && cached.Block != null && cached.Version >= version && _region[cached.Version] != null;
+        // 邻块仅作试读。若越过的层未改过它，已有快照就是所需前态，试写仍由Cell隔离。
+        bool unchanged = until == null && TargetSlot >= 0 && cached.Block != null && cached.Version >= version && _region[cached.Version] != null;
         if (unchanged)
         {
             foreach ((int before, _) in Materials)
@@ -1178,11 +1250,11 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
             }
         }
         // 候选登记结束前，独占借出的块仍须沿原材料路径推进，不能由试写副本归还。
-        bool historical = !unchanged && (cached.Block == null || cached.Version >= version);
+        bool historical = until != null || !unchanged && (cached.Block == null || cached.Version >= version);
         (JungleBlock.Snapshot Snapshot, int Readers) source = default;
-        // 精确读者只持有已在 MaterializeOwner 登记过材料的前态。外层借出工作块时仍读快照，
+        // 精确读者只持有已在MaterializeOwner登记过材料的前态。外层借出工作块时仍读快照，
         // 避免重放旧材料，把坡面等较晚写入的候选从当前索引中抹去。
-        bool frozen = historical && TargetSlot >= 0 && (Contract.ExactNeighbors || cached.Block != null || !_region.CollectsMaterials) &&
+        bool frozen = until == null && historical && TargetSlot >= 0 && (Contract.ExactNeighbors || cached.Block != null || !_region.CollectsMaterials) &&
             _sources.TryGetValue(slot, out source);
         _region.Profile.SourceOwnerObserved?.Invoke(version, new ChunkCoord(checked(_firstChunk + key.X), key.Y), historical && !frozen);
         if (unchanged)
@@ -1196,9 +1268,9 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
             block.Restore(source.Snapshot);
             next = version;
         }
-        else if (cached.Block != null && cached.Version < version)
+        else if (until == null && cached.Block != null && cached.Version < version)
         {
-            // 独占借出已完成的块。上一层已写入其中，不能再次重放它的 Changes。
+            // 独占借出已完成的块。上一层已写入其中，不能再次重放它的Changes。
             block = cached.Block;
             next = cached.Version + 1;
             cached.Block = null;
@@ -1221,10 +1293,11 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
         while (sourceIndex > 0 && sources[sourceIndex - 1]._version >= next) sourceIndex--;
         foreach ((int before, MaterialPass pass) in Materials)
         {
+            if (pass == until) break;
             // 缓存版本为上次已完成的层。停在上一层时仍须执行材料，借过右界前态则无需重放。
             if (next > before || version < before || unchanged || frozen || block.MaterialsBefore >= before) continue;
             AdvanceTo(before);
-            bool advancing = cached.Block == null && _region.CollectsMaterials;
+            bool advancing = until == null && cached.Block == null && _region.CollectsMaterials;
             // 已登记的晚期块只在首次向前推进时同步蜂蜜改格。投影和历史回放不能重写当前候选。
             LatePassIndex? late = before == ChunkGenerator.RegionalCactusPalmCoralVersion && pass is BeeMaterialPass &&
                 !historical && (TargetSlot < 0 || PlanningEvents) && !Published && _region._latePassIndex is { } index && index.Owners.Contains(key) ? index : null;
@@ -1251,7 +1324,7 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
                 }
                 PassLayer producer = sources[sourceIndex++];
                 // 落沙消费的正是已发布的海岸本层，其余来源必须在注册表中严格早于消费者。
-                if (!(version == ChunkGenerator.RegionalGemsVersion && producer == this && Published) &&
+                if (!((until != null || version == ChunkGenerator.RegionalGemsVersion) && producer == this && Published) &&
                     !_region.IsEarlierSource(producer, this))
                     throw new InvalidOperationException($"Invalid producer {producer._version} before {version} for {key}.");
                 // 本列即使没有花丛候选，也可能为相邻列的双格花头提供支撑。
@@ -1286,7 +1359,7 @@ internal class PassLayer : RegionalTileField, IRegionalPassContext
             if (row >= 0 && (row == y || row > _region.Rock[x]))
                 (herbs[x] ??= new ulong[(_settings.Height + 63) >> 6])[row >> 6] |= 1UL << (row & 63);
         }
-        // 首读由 Owners 去重，当前格尚无旧位。发布时干格和空气仍需撤销先前的命中。
+        // 首读由Owners去重，当前格尚无旧位。发布时干格和空气仍需撤销先前的命中。
         if (_version < ChunkGenerator.RegionalSettleLiquidsAgainVersion && index.LiquidRows is { } rows &&
             (!initial || tile.LiquidAmount != 0 || tile.CheckingLiquid))
         {

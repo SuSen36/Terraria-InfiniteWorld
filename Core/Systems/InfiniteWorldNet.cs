@@ -8,7 +8,6 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
-/// <summary>无限世界自定义网络包类型。</summary>
 internal enum InfiniteWorldPacketType : byte
 {
 	WindowState,
@@ -37,7 +36,8 @@ internal enum InfiniteWorldPacketType : byte
 	GlobePositions,
 	CrystalStand,
 	ArmyProgress,
-	TownRoster
+	TownRoster,
+	GravePotion
 }
 
 /// <summary>玩家全局位置同步状态。</summary>
@@ -180,6 +180,9 @@ internal static class InfiniteWorldNet
 				break;
 			case InfiniteWorldPacketType.InvasionItemResult when Main.netMode == NetmodeID.MultiplayerClient:
 				ModContent.GetInstance<InfiniteWorldSystem>().ConfirmInvasionItem(reader);
+				break;
+			case InfiniteWorldPacketType.GravePotion:
+				ModContent.GetInstance<InfiniteWorldSystem>().ReceiveGravePotion(reader, whoAmI);
 				break;
 			case InfiniteWorldPacketType.ReturnPotion:
 				ModContent.GetInstance<InfiniteWorldSystem>().ReceiveReturnPotion(reader, whoAmI);

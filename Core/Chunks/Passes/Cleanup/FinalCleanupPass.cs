@@ -627,50 +627,68 @@ public sealed class FinalCleanupPass : ChunkGenPass
 
     private static void FinishRemixWorld(PassLayer layer)
     {
+        TerrainRegionSettings settings = layer._settings;
+        bool drunkMirror = !settings.BothEvils && settings.Drunk;
+        int midpoint = settings.Width / 2;
+
+        // 保留每次转换的原有抽数，避免改变后续墙体、树木等随机结果。
+        bool ConversionCrimson(int x, bool columnCrimson)
+        {
+            if (settings.Drunk || settings.BothEvils)
+            {
+                int boundary = midpoint + layer._random.Next(-2, 3);
+                if (drunkMirror) columnCrimson = (x < boundary) == settings.CrimsonLeft;
+            }
+            return columnCrimson;
+        }
+
         FinalPassIndex index = layer.Region.LateIndex.Final!;
         for (int x = 25; x < layer._settings.Width - 25; x++)
-        for (int y = 25; y < layer._settings.Height - 25; y++)
         {
-            layer.SelectEventColumn(x);
-            bool candidate = index.Has(FinalMask.Special, x, y);
-            if (layer._settings.NotTheBees && y < layer._region._worldSurface && (candidate || index.Has(FinalMask.AnyLiquid, x, y)))
+            bool columnCrimson = settings.IsCrimsonAt(layer.PlantGlobalX(x));
+            for (int y = 25; y < layer._settings.Height - 25; y++)
             {
-                TileSnapshot tile = layer.Cell(x, y);
-                if (tile.LiquidType == LiquidID.Honey)
+                layer.SelectEventColumn(x);
+                bool candidate = index.Has(FinalMask.Special, x, y);
+                if (layer._settings.NotTheBees && y < layer._region._worldSurface && (candidate || index.Has(FinalMask.AnyLiquid, x, y)))
                 {
-                    tile.LiquidType = (ushort)LiquidID.Lava;
-                    if (layer._settings.StructureRules.DiesInLiquid(tile)) layer.KillDecorationTile(x, y);
-                    layer.Cell(x, y, true).LiquidType = (ushort)LiquidID.Lava;
+                    TileSnapshot tile = layer.Cell(x, y);
+                    if (tile.LiquidType == LiquidID.Honey)
+                    {
+                        tile.LiquidType = (ushort)LiquidID.Lava;
+                        if (layer._settings.StructureRules.DiesInLiquid(tile)) layer.KillDecorationTile(x, y);
+                        layer.Cell(x, y, true).LiquidType = (ushort)LiquidID.Lava;
+                    }
+                    if (layer.Cell(x, y).TileType == 375) layer.Cell(x, y, true).TileType = 374;
+                    if (layer.Cell(x, y).TileType is 230 or 229 or 659 or 56) layer.KillDecorationTile(x, y);
+                    if (layer.Cell(x, y).TileType is 82 or 83 or 84) layer.FrameDecorationTile(x, y);
                 }
-                if (layer.Cell(x, y).TileType == 375) layer.Cell(x, y, true).TileType = 374;
-                if (layer.Cell(x, y).TileType is 230 or 229 or 659 or 56) layer.KillDecorationTile(x, y);
-                if (layer.Cell(x, y).TileType is 82 or 83 or 84) layer.FrameDecorationTile(x, y);
-            }
-            if (y < layer._region._worldSurface + layer._random.Next(3))
-            {
-                bool crimson = (layer._settings.Drunk || layer._settings.BothEvils) ? (x < layer._settings.Width / 2 + layer._random.Next(-2, 3)) == layer._settings.CrimsonLeft : layer._settings.Crimson;
-                for (int col = x - 1; col <= x + 1; col++)
-                for (int row = y - 1; row <= y + 1; row++) if (index.Has(FinalMask.Convertible, col, row)) layer.ConvertRemixMaterial(col, row, crimson);
-            }
-            bool clearWall = y < layer._region._worldSurface - layer._random.Next(19, 22);
-            if (candidate)
-            {
-                if (clearWall && layer.Cell(x, y).WallType is 178 or 180) layer.Cell(x, y, true).WallType = 0;
-                if (layer.Cell(x, y).HasTile && layer.Cell(x, y).TileType == 56) layer.KillDecorationTile(x, y);
-                if (layer.Cell(x, y).TileType is 189 or 196 or 202)
+                if (y < layer._region._worldSurface + layer._random.Next(3))
                 {
-                    bool crimson = (layer._settings.Drunk || layer._settings.BothEvils) ? (x < layer._settings.Width / 2 + layer._random.Next(-2, 3)) == layer._settings.CrimsonLeft : layer._settings.Crimson;
-                    layer.Cell(x, y, true).TileType = (ushort)(crimson ? 195 : 474);
+                    bool crimson = ConversionCrimson(x, columnCrimson);
+                    for (int col = x - 1; col <= x + 1; col++)
+                    for (int row = y - 1; row <= y + 1; row++) if (index.Has(FinalMask.Convertible, col, row)) layer.ConvertRemixMaterial(col, row, crimson);
                 }
-                if (layer.Cell(x, y).WallType is 73 or 82)
+                bool clearWall = y < layer._region._worldSurface - layer._random.Next(19, 22);
+                if (candidate)
                 {
-                    bool crimson = (layer._settings.Drunk || layer._settings.BothEvils) ? (x < layer._settings.Width / 2 + layer._random.Next(-2, 3)) == layer._settings.CrimsonLeft : layer._settings.Crimson;
-                    layer.Cell(x, y, true).WallType = (ushort)(crimson ? 77 : 233);
+                    if (clearWall && layer.Cell(x, y).WallType is 178 or 180) layer.Cell(x, y, true).WallType = 0;
+                    if (layer.Cell(x, y).HasTile && layer.Cell(x, y).TileType == 56) layer.KillDecorationTile(x, y);
+                    if (layer.Cell(x, y).TileType is 189 or 196 or 202)
+                    {
+                        bool crimson = ConversionCrimson(x, columnCrimson);
+                        layer.Cell(x, y, true).TileType = (ushort)(crimson ? 195 : 474);
+                    }
+                    if (layer.Cell(x, y).WallType is 73 or 82)
+                    {
+                        bool crimson = ConversionCrimson(x, columnCrimson);
+                        layer.Cell(x, y, true).WallType = (ushort)(crimson ? 77 : 233);
+                    }
                 }
+                if (y > layer._region._rockLayer && y < layer._settings.Height - 350 && index.Has(FinalMask.Dirt, x, y) && layer.Cell(x, y).HasTile && layer.Cell(x, y).TileType == 0 &&
+                    (!layer.Cell(x - 1, y - 1).HasTile || !layer.CoastalSolid(x, y - 1) || !layer.Cell(x + 1, y - 1).HasTile || !layer.Cell(x - 1, y).HasTile ||
+                    !layer.Cell(x + 1, y).HasTile || !layer.Cell(x - 1, y + 1).HasTile || !layer.Cell(x, y + 1).HasTile || !layer.Cell(x + 1, y + 1).HasTile)) layer.Cell(x, y, true).TileType = 2;
             }
-            if (y > layer._region._rockLayer && y < layer._settings.Height - 350 && index.Has(FinalMask.Dirt, x, y) && layer.Cell(x, y).HasTile && layer.Cell(x, y).TileType == 0 &&
-                (!layer.Cell(x - 1, y - 1).HasTile || !layer.CoastalSolid(x, y - 1) || !layer.Cell(x + 1, y - 1).HasTile || !layer.Cell(x - 1, y).HasTile ||
-                !layer.Cell(x + 1, y).HasTile || !layer.Cell(x - 1, y + 1).HasTile || !layer.Cell(x, y + 1).HasTile || !layer.Cell(x + 1, y + 1).HasTile)) layer.Cell(x, y, true).TileType = 2;
         }
         QuickFinalWater(layer);
         int num = (int)((double)layer._settings.Width * 0.38);
@@ -702,21 +720,8 @@ public sealed class FinalCleanupPass : ChunkGenPass
         }
         for (int m = 0; m < layer._settings.Width; m++)
         {
-            byte color = 22;
-            byte color2 = 22;
-            if (layer._settings.Drunk || layer._settings.BothEvils)
-            {
-                if ((layer._settings.CrimsonLeft && m < layer._settings.Width / 2) || (!layer._settings.CrimsonLeft && m > layer._settings.Width / 2))
-                {
-                    color2 = 13;
-                    color = 13;
-                }
-            }
-            else if (layer._settings.Crimson)
-            {
-                color2 = 13;
-                color = 13;
-            }
+            bool crimson = drunkMirror ? (settings.CrimsonLeft ? m < midpoint : m > midpoint) : settings.IsCrimsonAt(layer.PlantGlobalX(m));
+            byte color = (byte)(crimson ? 13 : 22);
             foreach (int n in index.Rows(FinalMask.Special, m, 0, layer._settings.Height))
             {
                 layer.SelectEventColumn(m);
@@ -760,7 +765,7 @@ public sealed class FinalCleanupPass : ChunkGenPass
                     }
                     if (flag)
                     {
-                        layer.Cell(m, n, true).TileColor = color2;
+                        layer.Cell(m, n, true).TileColor = color;
                     }
                 }
                 if (layer.Cell(m, n).WallType == 244)
@@ -774,11 +779,11 @@ public sealed class FinalCleanupPass : ChunkGenPass
                 if (layer.Cell(m, n).WallType == 87)
                 {
                     layer.Cell(m, n, true).WallColor = 25;
-                    layer.Cell(m, n, true).TileColor = color2;
+                    layer.Cell(m, n, true).TileColor = color;
                 }
             }
         }
-        // WorldGenerator 每项用同一颗种子分别重置 Main.rand 和 genRand。
+        // WorldGenerator每项用同一颗种子分别重置Main.rand和genRand。
         Random plantFrames = new(layer._region._regionSeed);
         double num5 = (double)layer._settings.Width / 4200.0;
         num5 *= (double)layer._random.Next(2, 5);

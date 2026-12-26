@@ -18,7 +18,7 @@ internal sealed class SourceDensity
         ChunkRandomState domain = new(seed, band);
         long draw = 0;
         int count = 0;
-        // 分段避免大密度时 exp(-λ) 下溢。计数不消耗放置轨迹的随机流。
+        // 分段避免大密度时exp(-λ) 下溢。计数不消耗放置轨迹的随机流。
         double threshold = Math.Exp(-MaxMean);
         for (double remaining = expected; remaining > 0; remaining -= MaxMean)
         {

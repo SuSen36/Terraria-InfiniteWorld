@@ -15,7 +15,7 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 初始世界和远区使用同一条区块管线。默认版本按母本顺序注册从 Reset 到 Final Cleanup 的107项。
+/// 初始世界和远区使用同一条区块管线。默认版本按母本顺序注册从Reset到Final Cleanup的107项。
 /// </summary>
 public sealed class ChunkGenerator : IChunkGenerator
 {
@@ -202,7 +202,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 	internal int InitialJungleExit => _terrainProfile.RegionAt(0L).JungleExit;
 
 	/// <summary>
-	/// 使用 WorldGenSettings 构造，集中注入生成参数。
+	/// 使用WorldGenSettings构造，集中注入生成参数。
 	/// </summary>
 	public ChunkGenerator(WorldGenSettings settings) : this(settings, null)
 	{
@@ -210,7 +210,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 
 	internal TerrainProfile Profile => _terrainProfile;
 
-	// 只共享已确定的世界参数与线程安全的入口索引。区域发布链、群系缓存和 Pass 实例由各执行槽独占。
+	// 只共享已确定的世界参数与线程安全的入口索引。区域发布链、群系缓存和Pass实例由各执行槽独占。
 	internal ChunkGenerator(ChunkGenerator source) : this(source._settings, source)
 	{
 	}
@@ -260,8 +260,8 @@ public sealed class ChunkGenerator : IChunkGenerator
 	}
 
 	/// <summary>
-	/// 生成 Chunk 到指定阶段。如果 Chunk 已达到或超过该阶段，直接返回。
-	/// 支持从已有 ChunkData 继续生成（断点恢复）。
+	/// 生成Chunk到指定阶段。如果Chunk已达到或超过该阶段，直接返回。
+	/// 支持从已有ChunkData继续生成（断点恢复）。
 	/// </summary>
 	public ChunkData GenerateUpToStage(ChunkCoord coord, ChunkGeometry geometry,
 		ChunkGenerationStage targetStage, ChunkData? existingChunk = null) =>
@@ -294,7 +294,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 			_terrainProfile, _biomeBlender) { SpawnInput = spawnInput, InitialPassStarting = initialPassStarting };
 
 		// 设置默认地表后处理修正器
-		// 默认为空，其他 Mod 可通过 ctx.SurfaceModifier 注入自定义修正
+		// 默认为空，其他Mod可通过ctx.SurfaceModifier注入自定义修正
 		ctx.SurfaceModifier = null;
 
 		_pipeline.ExecuteUpToCategory(ctx, chunk.GenerationStage, targetStage);
@@ -312,7 +312,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 	}
 
 	/// <summary>
-	/// 连续模式合并海沙和海滩，母本保留两个观察点。Reset、Spawn Point 和 Guide 由原版执行。
+	/// 连续模式合并海沙和海滩，母本保留两个观察点。Reset、Spawn Point和Guide由原版执行。
 	/// </summary>
 	private ChunkGenPipeline BuildPipeline()
 	{
@@ -436,6 +436,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 			new StalacPass(),
 			new RemoveBrokenTrapsPass(),
 			new FinalCleanupPass(RegionalFinalCleanupVersion));
+		ChunkGenTasks.Bind(pipeline);
 		return pipeline;
 	}
 }

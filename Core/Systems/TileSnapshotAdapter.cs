@@ -6,8 +6,8 @@ using TerrariaInfiniteWorld.Core.Chunks;
 namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
-/// Terraria.Tile ↔ TileSnapshot 双向转换适配器。
-/// 保留液体原始 ID，修正人体模型容器帧。
+/// Terraria.Tile ↔ TileSnapshot双向转换适配器。
+/// 保留液体原始ID，修正人体模型容器帧。
 /// </summary>
 internal static class TileSnapshotAdapter
 {
@@ -15,7 +15,7 @@ internal static class TileSnapshotAdapter
 
 	private static int DetectMaxLiquidType()
 	{
-		// 只接受可连续往返、且不会占用任一更新标志的 ID。快照最多表示 ushort。
+		// 只接受可连续往返、且不会占用任一更新标志的ID。快照最多表示ushort。
 		int type = 0;
 		for (; type <= ushort.MaxValue; type++)
 		{

@@ -48,7 +48,7 @@ public sealed partial class InfiniteWorldSystem
 		return result;
 	}
 
-	// 世界仪直接按 Main.treeX 选槽。固定写第一槽，让原版只触发一次变更闪光。
+	// 世界仪直接按Main.treeX选槽。固定写第一槽，让原版只触发一次变更闪光。
 	private static readonly int[] ForestBounds = [int.MaxValue, int.MaxValue, int.MaxValue, 0];
 
 	// 自动保存可以从另一线程读取原版字段。只与世界头互斥，不阻塞整次世界保存。
@@ -171,7 +171,7 @@ public sealed partial class InfiniteWorldSystem
 			orig(self, random, position);
 		else if (!UsesRemoteWindowState && VisualsAt(x) is BiomeVisuals styles)
 		{
-			// 原版仍从落点下方的图格决定 area。它会在随机方法内发 WorldData，不能临时改全局树冠或分界。
+			// 原版仍从落点下方的图格决定area。它会在随机方法内发WorldData，不能临时改全局树冠或分界。
 			BiomeVisuals? previous = _treeGlobe;
 			_treeGlobe = styles;
 			try

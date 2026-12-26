@@ -37,7 +37,7 @@ using StoneRectangle = System.Drawing.Rectangle;
 namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
-/// 无限世界核心系统。管理滑动窗口、chunk 生成/加载/卸载/持久化、
+/// 无限世界核心系统。管理滑动窗口、chunk生成/加载/卸载/持久化、
 /// 世界特征扫描、自动保存、边界控制和多人同步等全部逻辑。
 /// </summary>
 public sealed partial class InfiniteWorldSystem : ModSystem
@@ -45,6 +45,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	private const int DataVersion = 3;
 	private const string SaveMagic = "TIW";
 	private const int RespawnWindowPaddingTiles = 10;
+	private const int TravelRetryTicks = 5;
 	private static readonly RegionalStructureAdapter StructureAdapter = new();
 	private TerrainRegionSettings? _regionSettings;
 	private const string RegionSettingsKey = "terrainRegionSettings";
@@ -64,11 +65,11 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	private bool _loadedWorldLayout;
 	private const string WorldSpawnGlobalXKey = "worldSpawnGlobalX";
 	private const string WorldSpawnTileYKey = "worldSpawnTileY";
-	/// <summary>触发重定位的最小 chunk 数，按 chunk 几何派生而非绝对图格。</summary>
+	/// <summary>触发重定位的最小chunk数，按chunk几何派生而非绝对图格。</summary>
 	private const int RecenterThresholdChunks = 4;
-	/// <summary>单次重定位位移上限的 chunk 数。</summary>
+	/// <summary>单次重定位位移上限的chunk数。</summary>
 	private const int RecenterShiftChunks = 10;
-	/// <summary>预加载阈值在原位预留的 chunk 数。</summary>
+	/// <summary>预加载阈值在原位预留的chunk数。</summary>
 	private const int DynamicBoundaryPaddingChunks = 4;
 	private static long[] _npcSpawnLimitViewOrigins = Array.Empty<long>();
 	private static bool UsesRemoteWindowState => Main.netMode == NetmodeID.MultiplayerClient;
@@ -79,7 +80,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	private IChunkStore? _store;
 	private IChunkGenerator? _generator;
 	private List<(Tile Tile, TileSnapshot Final)>? _pendingSpawnDecoration;
-	/// <summary>异步生成泵。与 _generator 同生命周期，负责把阻塞生成移出主线程。</summary>
+	/// <summary>异步生成泵。与_generator同生命周期，负责把阻塞生成移出主线程。</summary>
 	private AsyncChunkGenerationPump? _chunkPump;
 	private const int DiagnosticIntervalTicks = 600;
 	private int _pumpStatsLogTimer;
@@ -145,7 +146,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		bool infiniteHeader = compress && root.TryGet("0header", out TagCompound header) &&
 			header.TryGet("modHeaders", out TagCompound headers) && headers.TryGet(FullName, out TagCompound marker) &&
 			HasInfiniteWorldHeaderTag(marker);
-		// tML 会捕获单个系统的保存异常。缺少世界头或本次布局都不能发布为正本。
+		// tML会捕获单个系统的保存异常。缺少世界头或本次布局都不能发布为正本。
 		if (_savingWorld is WorldSaveCapture save && compress && root.ContainsKey("0header") && root.ContainsKey("modData") &&
 			(!infiniteHeader || !root.GetList<TagCompound>("modData").Any(entry =>
 				entry.GetString("mod") == Mod.Name && entry.GetString("name") == Name &&
@@ -154,12 +155,18 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			throw new InvalidDataException("Infinite world layout was not exported. Refusing to replace .twld.");
 		if (infiniteHeader)
 		{
-			// TagIO 逐个写入帧平面的 int。先合并小写入，再压缩同一份大端 NBT，保留 tML 的写回与回读校验。
+			// TagIO逐个写入帧平面的int。先合并小写入，再压缩同一份大端NBT，保留tML的写回与回读校验。
 			Stopwatch timer = Stopwatch.StartNew();
+			long tagTicks;
 			using (GZipStream gzip = new(stream, CompressionLevel.Fastest, leaveOpen: true))
-			using (WorldTagBuffer buffered = new(gzip))
-				orig(root, buffered, false);
-			Mod.Logger.Debug($"World tag compression: {timer.ElapsedMilliseconds} ms.");
+			{
+				WorldTagBuffer buffered = new(gzip);
+				using (buffered) orig(root, buffered, false);
+				tagTicks = timer.ElapsedTicks - buffered.OutputTicks;
+			}
+			timer.Stop();
+			double tagMs = tagTicks * 1000d / Stopwatch.Frequency;
+			Mod.Logger.Debug($"World tag compression: {timer.ElapsedMilliseconds} ms. nbt={tagMs:F1} gzipAndOutput={timer.Elapsed.TotalMilliseconds - tagMs:F1} ms");
 		}
 		else
 			orig(root, stream, compress);
@@ -190,6 +197,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		_globes = new();
 		_importLegacyGlobes = false;
 		_pylonTrips.Clear();
+		_randomTeleports.Clear();
 		_localPylonTrip = null;
 		_pylonIndex.Clear();
 		_unloadedPylons.Clear();
@@ -342,7 +350,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 
 		TryCaptureWorldSpawnTruthFromMain();
-		// 原版出生点和初始 NPC 仍需使用建图期间的特殊种子标志及随机流。
+		// 原版出生点和初始NPC仍需使用建图期间的特殊种子标志及随机流。
 		if (_generator is ChunkGenerator generator)
 		{
 			WorldGen.notTheBees = false;
@@ -584,7 +592,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				GenVars.dungeonY = dungeon.Routing.Y;
 			}
 		}
-		// InitialRegion 固定为全局第零区，中心与贝壳起点的区域横坐标即全局横坐标。
+		// InitialRegion固定为全局第零区，中心与贝壳起点的区域横坐标即全局横坐标。
 		if (generator.InitialRegion[ChunkGenerator.RegionalShimmerVersion]?.ShimmerCenter is { } shimmer && _window!.ContainsGlobal(shimmer.X, shimmer.Y))
 		{
 			int x = _window.ToLocalX(shimmer.X);
@@ -861,7 +869,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		regions = regions with { StructureAdapter = StructureAdapter };
 		if (_regionSettings != regions || _generator is ChunkGenerator loadedGenerator && loadedGenerator.DungeonEntrances != _dungeonEntrances)
 		{
-			// OnWorldLoad 可先于模组数据加载创建生成器，此时还未开始区块更新。
+			// OnWorldLoad可先于模组数据加载创建生成器，此时还未开始区块更新。
 			_chunkPump?.Dispose();
 			_chunkPump = null;
 			_generator = null;
@@ -882,7 +890,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		_loadedWorldLayout = true;
 	}
 
-	// 原版先写 .wld，随后 WorldIO 才从 Main.tile 和 NPC 数组提取 .twld，锁住 SaveWorldData 已经太晚。
+	// 原版先写 .wld，随后WorldIO才从Main.tile和NPC数组提取 .twld，锁住SaveWorldData已经太晚。
 	private void SaveWithStableLayout(On_WorldFile.orig_InternalSaveWorld orig, bool cloud, bool resetTime)
 	{
 		if (!IsInfiniteWorld || UsesRemoteWindowState)
@@ -988,13 +996,13 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			long metadataMs = saveTimer.ElapsedMilliseconds;
 			SaveActiveLiquidTypes(tag);
 			long liquidsMs = saveTimer.ElapsedMilliseconds;
-			// 保持运行时 chunk 状态不变，仅在导出时筛选活动 chunk。
+			// 保持运行时chunk状态不变，仅在导出时筛选活动chunk。
 			HashSet<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
 			long exportStartMs = saveTimer.ElapsedMilliseconds;
-			twldStore.SaveWorldData(tag, activeChunks, _chunkPump?.CompletedSnapshot);
+			string exportDetails = twldStore.ExportWorldData(tag, activeChunks, _chunkPump?.CompletedSnapshot);
 			long totalMs = saveTimer.ElapsedMilliseconds;
 			Mod.Logger.Debug($"World chunk snapshot: {totalMs} ms. prepare={prepareMs} flush={flushedMs - prepareMs} " +
-				$"metadata={metadataMs - flushedMs} liquids={liquidsMs - metadataMs} activeSet={exportStartMs - liquidsMs} export={totalMs - exportStartMs} ms");
+				$"metadata={metadataMs - flushedMs} liquids={liquidsMs - metadataMs} activeSet={exportStartMs - liquidsMs} export={totalMs - exportStartMs} ms. {exportDetails}");
 		}
 		if (_savingWorld != null)
 		{
@@ -1125,7 +1133,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		if (_hardmodeWindow != null && _completedHardmodeWindow == _hardmodeWindow)
 		{
-			// 后台转换直接改写 tile 和墙，只在主线程登记已映射的 chunk，不扫描图格。
+			// 后台转换直接改写tile和墙，只在主线程登记已映射的chunk，不扫描图格。
 			MarkLocalAreaDirty(0, 0, _hardmodeWindow.Width - 1, _hardmodeWindow.Height - 1);
 			_hardmodeWindow = null;
 			_completedHardmodeWindow = null;
@@ -1197,6 +1205,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			RefreshPylonIndex();
 		if (_pylonTrips.Count != 0)
 			AdvancePylonTrips();
+		if (_randomTeleports.Count != 0)
+			AdvanceRandomTeleports();
 		PrepareNearbyRecenterTargetWindows();
 		if (Main.netMode == NetmodeID.Server)
 		{
@@ -1205,7 +1215,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				AdvanceServerPlacements();
 				if (_chunkPump != null)
 					RefreshPlayerChunkDemand();
-				if (_window is { IsContiguous: false } && _joinRequests.Count == 0 && _pylonTrips.Count == 0 && !_pendingLayoutSections)
+				if (_window is { IsContiguous: false } && _joinRequests.Count == 0 && _pylonTrips.Count == 0 && _randomTeleports.Count == 0 && !_pendingLayoutSections)
 					TryReunitePlayers();
 				_preloadCountdown = PreloadRefreshTicks;
 			}
@@ -1219,7 +1229,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 		else if (!Main.dedServ)
 		{
-			if (_window is { IsContiguous: false } && _pylonTrips.Count == 0 && Main.GameUpdateCount % PreloadRefreshTicks == 0)
+			if (_window is { IsContiguous: false } && _pylonTrips.Count == 0 && _randomTeleports.Count == 0 && Main.GameUpdateCount % PreloadRefreshTicks == 0)
 				TryReunitePlayers();
 			if (!TryRecenterAroundPlayer(Main.LocalPlayer))
 			{
@@ -1229,7 +1239,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			MarkActivePlayerAreaDirty(Main.LocalPlayer);
 		}
 
-		// 把后台已完成的 chunk 按帧预算写进世界，并补充在途任务。
+		// 把后台已完成的chunk按帧预算写进世界，并补充在途任务。
 		_chunkPump?.Pump(ApplyPumpedChunk);
 		LogChunkPumpStats();
 	}
@@ -1322,9 +1332,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	/// <summary>
 	/// 泵的应用回调（主线程）。
-	/// 落盘与窗口位置无关：recenter 预生成的 chunk 在窗口移动前也必须先存进 store，
+	/// 落盘与窗口位置无关：recenter预生成的chunk在窗口移动前也必须先存进store，
 	/// 否则移动后重新生成会丢掉结构注册表已经产生的跨区块一致性。
-	/// 只有确实落在当前窗口内的 chunk 才写 Main.tile 并做 section framing。
+	/// 只有确实落在当前窗口内的chunk才写Main.tile并做section framing。
 	/// </summary>
 	private bool ApplyPumpedChunk(ChunkData chunk)
 	{
@@ -1405,7 +1415,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		// NPC 离开或死亡后，旧快照仍需在原区块离窗前重采。离窗后再由恢复路径登记。
+		// NPC离开或死亡后，旧快照仍需在原区块离窗前重采。离窗后再由恢复路径登记。
 		lock (VanillaPersistenceAdapter.NpcSnapshotOwners)
 		{
 			foreach (ChunkCoord owner in VanillaPersistenceAdapter.NpcSnapshotOwners)
@@ -1520,7 +1530,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		// 尽量与原版 Spawn_SetPosition 的逆运算保持一致：
+		// 尽量与原版Spawn_SetPosition的逆运算保持一致：
 		// X = floorX * 16 + 8 - width / 2，Y = floorY * 16 - height。
 		long spawnGlobalTileX = (long)Math.Round((globalPixelX + player.width / 2d - 8d) / 16d, MidpointRounding.AwayFromZero);
 		int spawnTileY = Math.Clamp((int)Math.Round((pixelY + player.height) / 16f, MidpointRounding.AwayFromZero), 0, Main.maxTilesY - 1);
@@ -1696,7 +1706,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	private static void BroadcastLiquidsDetour(On_NetLiquidModule.orig_CreateAndBroadcastByChunk orig, HashSet<int> changes)
 	{
-		// NetPacket 的 16 位长度包含 5 字节头、2 字节计数和每格 6 字节数据。
+		// NetPacket的16位长度包含5字节头、2字节计数和每格6字节数据。
 		const int maxChanges = (ushort.MaxValue - 5 - sizeof(ushort)) / (sizeof(int) + 2 * sizeof(byte));
 		if (changes.Count <= maxChanges || !ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorld)
 		{
@@ -2208,9 +2218,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	}
 
 	/// <summary>
-	/// recenter 的预生成起点（距窗口边缘的格数）。
-	/// 必须显著大于 recenter 触发点（<see cref="RecenterThresholdTiles"/>）：
-	/// 否则 entering chunk 会全压在触发之后才生成，玩家先撞软墙、再看到地形补上来。
+	/// recenter的预生成起点（距窗口边缘的格数）。
+	/// 必须显著大于recenter触发点（<see cref="RecenterThresholdTiles"/>）：
+	/// 否则entering chunk会全压在触发之后才生成，玩家先撞软墙、再看到地形补上来。
 	/// </summary>
 	private int GetRecenterPreloadThresholdTiles()
 	{
@@ -2469,7 +2479,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		_lastSyncedLeftEdgeGenerated = state.LeftEdgeGenerated;
 		_lastSyncedRightEdgeGenerated = state.RightEdgeGenerated;
 
-		// ModPacket 广播按 broadcast 选择连接。布局必须先于所有使用新局部坐标的 section 和实体包。
+		// ModPacket广播按broadcast选择连接。布局必须先于所有使用新局部坐标的section和实体包。
 		for (int i = 0; transition != null && i < Main.maxPlayers; i++)
 		{
 			RemoteClient client = Netplay.Clients[i];
@@ -2494,7 +2504,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			FinishLayoutSync(state.Revision);
 	}
 
-	// 传送和重生会先移窗再落位。按落位后的中心补齐各连接缺失的 section，最后才允许确认。
+	// 传送和重生会先移窗再落位。按落位后的中心补齐各连接缺失的section，最后才允许确认。
 	private void CompleteLayoutSections()
 	{
 		for (int i = 0; i < Main.maxPlayers; i++)
@@ -2516,7 +2526,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				NetMessage.SendData(MessageID.PlayerControls, number: i);
 		}
 		SyncProjectedNpcs();
-		// 保留原段的连接也会收到实体包，不能只靠参与握手的玩家才收到的 LayoutReady。
+		// 保留原段的连接也会收到实体包，不能只靠参与握手的玩家才收到的LayoutReady。
 		if (_npcProjections.Count != 0)
 		{
 			ModPacket complete = Mod.GetPacket();
@@ -2548,7 +2558,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	private void UpdateSpawnProjection()
 	{
-		// 进服握手用 Main.spawnTileX 选择首批 section。出生点不在窗口时只替换临时投影。
+		// 进服握手用Main.spawnTileX选择首批section。出生点不在窗口时只替换临时投影。
 		ActiveWindow window = _window!;
 		if (_hasWorldSpawn && window.ContainsGlobal(_worldSpawnGlobalX, _worldSpawnTileY))
 		{
@@ -2586,7 +2596,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		// .wld 已恢复活动图格，.twld 导出时排除了这些块。首次离窗由 FlushWindowChunks 捕获完整快照。
+		// .wld已恢复活动图格，.twld导出时排除了这些块。首次离窗由FlushWindowChunks捕获完整快照。
 		foreach (ChunkCoord coord in EnumerateActiveChunks())
 			_generatedChunks.Add(coord);
 		RefreshDynamicBoundaryCoverage();
@@ -2602,7 +2612,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		_store ??= new TwldChunkStore();
 		int seed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
-		// OnWorldLoad 可能在持久化的世界创建设置可读之前执行。
+		// OnWorldLoad可能在持久化的世界创建设置可读之前执行。
 		if (_regionSettings == null) return;
 		_generator ??= new ChunkGenerator(new WorldGenSettings(seed, Main.worldSurface, Main.rockLayer, Main.maxTilesY, WorldGen.crimson, ChunkGenerator.DefaultWorldVersion)
 		{
@@ -2617,7 +2627,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	// 原版 RandomizeCaveBackgrounds 从八种普通洞穴样式中选四个槽，DrawBackground 再加上编号偏移。
+	// 原版RandomizeCaveBackgrounds从八种普通洞穴样式中选四个槽，DrawBackground再加上编号偏移。
 	private const int FirstCaveBackground = 3;
 	private const int CaveBackgroundCount = BiomeVisuals.CaveCount;
 
@@ -2808,10 +2818,22 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	private bool CanApplySharedLayout(ActiveWindow next, Player? relocatingPlayer, bool reportWait = false)
 	{
 		bool allowed = true;
-		for (int i = 0; Main.netMode == NetmodeID.Server && i < Main.maxPlayers; i++)
+		// 联机等待目标分区确认时，普通移窗可以继续，但不能撤掉已经投影的晶塔检查范围。
+		foreach (PylonTrip trip in _pylonTrips)
+		{
+			long x = trip.Marker.Tile.X;
+			int margin = PylonTargetMargin;
+			if (relocatingPlayer == null && _window!.ContainsGlobalRange(x - margin, x + margin) &&
+				!next.ContainsGlobalRange(x - margin, x + margin))
+			{
+				allowed = false;
+				break;
+			}
+		}
+		for (int i = 0; allowed && Main.netMode == NetmodeID.Server && i < Main.maxPlayers; i++)
 		{
 			RemoteClient client = Netplay.Clients[i];
-			// 入场时原版已发送旧布局的 section，但玩家此时不能接收常规布局广播。
+			// 入场时原版已发送旧布局的section，但玩家此时不能接收常规布局广播。
 			if (client != null && client.IsActive && client.State >= JoiningState && client.State < PlayingState)
 			{
 				if (reportWait && ShouldLogLayoutWait(LayoutWait.Joining, i))
@@ -3222,7 +3244,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors(previous);
 		long revision = checked(_layoutRevision + 1);
-		// 专服只发布已就绪的列。后台请求按全局坐标归属，A 换列不能取消 B 的预取。
+		// 专服只发布已就绪的列。后台请求按全局坐标归属，A换列不能取消B的预取。
 		if (Main.netMode != NetmodeID.Server)
 		{
 			if (_chunkPump?.WaitForIdle() == false)
@@ -3320,7 +3342,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		SyncWindowStateIfNeeded(force: true, transition);
 		RefreshTownRoster(next);
 		MagicStorageCompat.Instance?.SyncRestoredCenters();
-		// 重映射与回窗都不走晶塔的 Place/Kill。原版增删包使用局部坐标，必须晚于布局包。
+		// 重映射与回窗都不走晶塔的Place/Kill。原版增删包使用局部坐标，必须晚于布局包。
 		Main.PylonSystem.RequestImmediateUpdate();
 		RefreshPylonIndex();
 		ReconcileDungeonOldMan();
@@ -3366,10 +3388,10 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		// 地图投影不在这里捕获。Main.Map 只在两个时机可靠：窗口平移前
-		// （ExecuteChunkAlignedWindowMove）和 WorldMap.Save 钩子里。世界保存路径调用本方法时
-		// Main.Map 可能已卸载/重建，在这里捕获会让 NRE 冒进 SaveWorldData，
-		// 并连带丢掉整个 mod 的世界数据。
+		// 地图投影不在这里捕获。Main.Map只在两个时机可靠：窗口平移前
+		// （ExecuteChunkAlignedWindowMove）和WorldMap.Save钩子里。世界保存路径调用本方法时
+		// Main.Map可能已卸载/重建，在这里捕获会让NRE冒进SaveWorldData，
+		// 并连带丢掉整个mod的世界数据。
 		MarkActiveNpcAreasDirty();
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
 		if (_generator is IChunkGeneratorPreloader preloader)
@@ -3479,8 +3501,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		ImproveGameCompat.Instance?.Project(_window, (_globes, _dungeonEntrances));
 		if (activeChunks.Count > 0)
 		{
-			// 对齐原版 section 管线：图格载入局部地图后，将局部 section 标记为已加载，
-			// 并按 section 而非零散 chunk 加帧。
+			// 对齐原版section管线：图格载入局部地图后，将局部section标记为已加载，
+			// 并按section而非零散chunk加帧。
 			Main.sectionManager?.SetTilesLoaded(0, 0, Main.maxTilesX - 1, Main.maxTilesY - 1);
 			bool skippedFullSectionFrame = generatedChunkCount == 0;
 			if (!skippedFullSectionFrame)
@@ -3611,7 +3633,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		// 原版只为尚未加帧的 section 计算方块和墙的连接。完成标记必须跟随源列，不能留在旧槽位。
+		// 原版只为尚未加帧的section计算方块和墙的连接。完成标记必须跟随源列，不能留在旧槽位。
 		if (!Main.dedServ && Main.sectionManager != null)
 			RemapSectionState(transition);
 	}
@@ -3624,7 +3646,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 
 		// 增量队列中的局部坐标属于旧窗口。未探索格透明，无法覆盖旧窗口的像素。
-		// 走原版地图加载的绘制入口，先清空纹理，再让 section 从新投影重绘。
+		// 走原版地图加载的绘制入口，先清空纹理，再让section从新投影重绘。
 		MapHelper.numUpdateTile = 0;
 		Main.sectionManager?.ClearMapDraw();
 		Main.clearMap = true;
@@ -3761,6 +3783,43 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		VanillaPersistenceAdapter.ClearLocalRange(chunk, _geometry, _window!, carriedNpcs);
 		if (applyTiles) ProjectChunkTiles(chunk);
 		VanillaPersistenceAdapter.Restore(chunk, _window!, carriedNpcs);
+		// 持久化适配器会恢复模组方块身份。进度替换必须在它之后、区块加帧与同步之前执行。
+		if (applyTiles && Main.netMode != NetmodeID.MultiplayerClient && !WorldGen.gen)
+		{
+			foreach (Func<ChunkTileUpgrade?> resolve in ChunkGenTasks.Upgrades)
+			{
+				if (resolve() is ChunkTileUpgrade upgrade) ApplyTileUpgrade(chunk, upgrade);
+			}
+		}
+	}
+
+	private void ApplyTileUpgrade(ChunkData chunk, ChunkTileUpgrade upgrade)
+	{
+		int top = _geometry.GetChunkStartY(chunk.Coord);
+		int end = Math.Min(Math.Min(top + chunk.Height, _window!.Height), upgrade.EndY);
+		if (top >= end || upgrade.From == upgrade.To) return;
+		if (upgrade.From >= TileLoader.TileCount || upgrade.To >= TileLoader.TileCount ||
+			Main.tileFrameImportant[upgrade.From] || Main.tileFrameImportant[upgrade.To])
+			throw new InvalidOperationException($"Invalid simple tile upgrade {upgrade.From} -> {upgrade.To}.");
+		long left = _geometry.GetChunkStartX(chunk.Coord);
+		bool changed = false;
+		for (int x = 0; x < chunk.Width; x++)
+		{
+			int localX = _window.ToLocalX(left + x);
+			for (int y = top; y < end; y++)
+			{
+				Tile tile = Main.tile[localX, y];
+				if (!tile.HasTile || tile.TileType != upgrade.From) continue;
+				tile.TileType = upgrade.To;
+				WorldGen.SquareTileFrame(localX, y);
+				changed = true;
+			}
+		}
+		if (changed)
+		{
+			chunk.Dirty = true;
+			_dirtyChunks.MarkDirty(chunk.Coord);
+		}
 	}
 
 	private void ProjectChunkTiles(ChunkData chunk)
@@ -3821,7 +3880,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		else
 		{
 			WorldGen.GetSectionBounds(minSectionX, minSectionY, maxSectionX, maxSectionY, out int left, out int right, out int top, out int bottom);
-			// 专用服务器没有客户端 section 管理器，仍需对新投影的图格加帧。
+			// 专用服务器没有客户端section管理器，仍需对新投影的图格加帧。
 			for (int x = left - 1; x <= right; x++)
 			{
 				for (int y = top - 1; y <= bottom; y++)
@@ -3864,8 +3923,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				continue;
 			}
 
-			if (player.GetModPlayer<InfiniteWorldPlayer>().Portal is ReturnPortal portal)
-				portal.Project(player, next);
+			player.GetModPlayer<InfiniteWorldPlayer>().ProjectWorldPoints(next);
 			Vector2 offset = OffsetAt(player.position.X);
 			if (!contiguous && i == Main.myPlayer)
 				screenOffset = offset;

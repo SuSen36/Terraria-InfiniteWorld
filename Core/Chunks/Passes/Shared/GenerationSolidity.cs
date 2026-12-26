@@ -14,7 +14,7 @@ internal static class GenerationSolidity
     internal static bool SolidCell(this PassLayer inputLayer, int x, int y)
     {
         ref TileSnapshot tile = ref inputLayer.Cell(x, y);
-        // MakeDungeon 在选砖后才关闭本地裂砖的实心标志。
+        // MakeDungeon在选砖后才关闭本地裂砖的实心标志。
         bool crackedDungeonBrick = inputLayer._version == ChunkGenerator.RegionalDungeonVersion && inputLayer._crackedType != 0 && tile.TileType == inputLayer._crackedType;
         return !crackedDungeonBrick && tile.HasTile && !tile.Inactive && !tile.HalfBlock && tile.Slope == 0 && SolidGenerationMaterial(tile.TileType);
     }
@@ -94,7 +94,7 @@ internal static class GenerationSolidity
         }
     }
 
-    // 母本初建期的 tileSolid && !tileSolidTop；Reset 和浮岛阶段已关闭 659 和 484。
+    // 母本初建期的tileSolid && !tileSolidTop；Reset和浮岛阶段已关闭659和484。
     internal static bool SolidGenerationMaterial(ushort type) => type < GenerationSolid.Length && GenerationSolid[type];
 
     private const int LastGenerationTile = 692;

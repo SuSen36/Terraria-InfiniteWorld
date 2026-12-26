@@ -112,12 +112,12 @@ public sealed partial class InfiniteWorldSystem
 	{
 		get
 		{
-			// 建图重试也会调用 oceanDepths。只接管运行中的无限世界，未映射的列不算海岸。
+			// 建图重试也会调用oceanDepths。只接管运行中的无限世界，未映射的列不算海岸。
 			bool running = _window != null && !WorldGen.gen && !WorldGen.generatingWorld && !Main.gameMenu;
 			bool active = false;
 			if (running && !UsesRemoteWindowState && Main.ActiveWorldFileData is WorldFileData file)
 			{
-				// SceneMetrics 会逐格查沙块；同一帧不要反复拼接 tML 世界头的模组键。
+				// SceneMetrics会逐格查沙块；同一帧不要反复拼接tML世界头的模组键。
 				if (_coastCheck.File != file || _coastCheck.Tick != Main.GameUpdateCount)
 					_coastCheck = (file, Main.GameUpdateCount, IsInfiniteWorld);
 				active = _coastCheck.Infinite;
@@ -130,7 +130,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private bool OceanDepths(On_WorldGen.orig_oceanDepths orig, int x, int y)
 	{
-		// 部分版本的 DrawBackground 用半屏高度计算横坐标；只校正绘制作用域内的镜头采样。
+		// 部分版本的DrawBackground用半屏高度计算横坐标；只校正绘制作用域内的镜头采样。
 		if (_caveSample is { } sample && y == sample.Y && (x == sample.HeightX || x == sample.WidthX))
 			x = sample.LocalX;
 		return UseRuntimeCoast ? y <= WorldGen.oceanLevel && IsCoastColumn(x) : orig(x, y);
@@ -215,7 +215,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private void PatchFullscreenMapCoast(ILContext il)
 	{
-		// 全屏地图内联了两侧距离判断，不经过 oceanDepths。保留原来的相机高度和群系优先级。
+		// 全屏地图内联了两侧距离判断，不经过oceanDepths。保留原来的相机高度和群系优先级。
 		ILCursor cursor = new(il);
 		ILLabel ocean = null!, inland = null!;
 		int center = -1;
@@ -235,7 +235,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private void PatchFishingCoast(ILContext il)
 	{
-		// 松露虫和海洋鱼池都取浮标 X。只替换左右边缘比较，保留高度、池水量、任务和随机分支。
+		// 松露虫和海洋鱼池都取浮标X。只替换左右边缘比较，保留高度、池水量、任务和随机分支。
 		ILCursor cursor = new(il);
 		ILLabel water = null!, inland = null!;
 		Instruction source = null!;
@@ -258,7 +258,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private void EmitCoastComparison(ILCursor cursor, (ILLabel Ocean, ILLabel Inland) targets)
 	{
-		// 各调用点均在第三条指令前将局部 X 压栈。普通世界沿用原比较，不重新加载 X。
+		// 各调用点均在第三条指令前将局部X压栈。普通世界沿用原比较，不重新加载X。
 		cursor.Index += 2;
 		ILLabel original = cursor.Context.DefineLabel(cursor.Next);
 		cursor.EmitDelegate<Func<bool>>(() => UseRuntimeCoast);
@@ -294,7 +294,7 @@ public sealed partial class InfiniteWorldSystem
 			if (segment.Type == BiomeType.Ocean)
 				coast = (SpawnArea.Ocean, x < segment.StartX + segment.Width / 2 ? -1 : 1);
 			else if (segment.Type == BiomeType.Beach)
-				// FindClimateSegment 对同一来源依次编号为左岸、水域、右岸，负坐标也使用向下取模。
+				// FindClimateSegment对同一来源依次编号为左岸、水域、右岸，负坐标也使用向下取模。
 				coast = (SpawnArea.Beach, ChunkGeometry.FloorMod(segment.SegmentIndex, 3) == 0 ? -1 : 1);
 			else
 				coast = (SpawnArea.Inland, 0);

@@ -7,19 +7,18 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 异步区块生成泵。
 ///
 /// 模型：请求 → 优先级队列 → 线程池按区域并行生成
 ///       → 完成队列 → 主线程按帧预算提交。
 ///
 /// 线程边界（已对现有管线核实）：
-///   1. 所有 Pass 只读写 ChunkData，不触碰 Main.tile，因此生成可以离开主线程；
-///   2. Pass 读取的 Terraria 全局（Main.tileSolid / Main.tileStone / WorldGen.*WorldGen）
+///   1. 所有Pass只读写ChunkData，不触碰Main.tile，因此生成可以离开主线程；
+///   2. Pass读取的Terraria全局（Main.tileSolid / Main.tileStone / WorldGen.*WorldGen）
 ///      都是只读表；
 ///   3. 每个生成器独占可变缓存。同一区域的请求串行，未声明隔离方式的生成器只使用一个槽；
-///   4. 写 Main.tile（ApplyChunk）、SectionTileFrame、VanillaPersistenceAdapter 一律留在主线程。
+///   4. 写Main.tile（ApplyChunk）、SectionTileFrame、VanillaPersistenceAdapter一律留在主线程。
 ///
-/// 调用方只需要：主线程每 tick 调一次 <see cref="Pump"/>，回调里做 ApplyChunk。
+/// 调用方只需要：主线程每tick调一次 <see cref="Pump"/>，回调里做ApplyChunk。
 /// </summary>
 public sealed class AsyncChunkGenerationPump : IDisposable
 {
@@ -43,7 +42,7 @@ public sealed class AsyncChunkGenerationPump : IDisposable
     private readonly ChunkGeometry _geometry;
     private readonly ChunkPumpSettings _settings;
 
-    // 临时预算（8400×1800 双邪恶实测）。整区首次生成移除后，撤掉按区域估算的并发限制，并复核空闲回收阈值。
+    // 按8400×1800双邪恶实测估算的单冷区内存预算，用于可用内存余量与冷区并发槽位判定。
     private const long ColdRegionBudgetBytes = 1536L * 1024 * 1024;
 
     private sealed class Worker(IChunkGenerator generator)
@@ -110,7 +109,7 @@ public sealed class AsyncChunkGenerationPump : IDisposable
 
     internal void UpdateRegionCenter(ActiveWindow window)
     {
-        // 复合窗口的中点可能是空槽，取距中点最近的有效槽，不跨 gap 推算全局坐标。
+        // 复合窗口的中点可能是空槽，取距中点最近的有效槽，不跨gap推算全局坐标。
         int middle = window.Width / 2;
         int nearest = -1;
         int distance = int.MaxValue;
@@ -141,7 +140,7 @@ public sealed class AsyncChunkGenerationPump : IDisposable
         get { lock (_sync) { return _failures.Error; } }
     }
 
-    // 在 _sync 内记录。只有仍有需求的坐标才会再入队，不替玩家产生新的请求。
+    // 在_sync内记录。只有仍有需求的坐标才会再入队，不替玩家产生新的请求。
     private void RecordFailure(ChunkCoord coord, Exception error)
     {
         _retryAfter[coord] = (Environment.TickCount64 + FailureRetryDelayMs, error.GetType().Name);
@@ -212,8 +211,8 @@ public sealed class AsyncChunkGenerationPump : IDisposable
         return capacity;
     }
 
-    /// <summary>请求生成一个 chunk。已排队或在途时重复请求只做优先级提升。</summary>
-    /// <returns>true 表示新入队；false 表示已存在被合并，或因队列上限被拒绝。</returns>
+    /// <summary>请求生成一个chunk。已排队或在途时重复请求只做优先级提升。</summary>
+    /// <returns>true表示新入队；false表示已存在被合并，或因队列上限被拒绝。</returns>
     public bool Request(ChunkCoord coord, ChunkGenPriority priority, int streamKey = -1)
     {
         lock (_sync)
@@ -279,9 +278,9 @@ public sealed class AsyncChunkGenerationPump : IDisposable
     /// <summary>
     /// 主线程每帧按预算提交区块并补充后台任务。窗口切换时可排空已完成结果且不启动新任务。
     /// </summary>
-    /// <param name="apply">主线程应用回调，返回 false 表示结果已失效。</param>
+    /// <param name="apply">主线程应用回调，返回false表示结果已失效。</param>
     /// <param name="drain">提交所有已完成结果，忽略帧预算。</param>
-    /// <returns>本次实际提交的 chunk 数。</returns>
+    /// <returns>本次实际提交的chunk数。</returns>
     public int Pump(Func<ChunkData, bool>? apply = null, bool drain = false)
     {
         int applied = 0;
@@ -334,7 +333,7 @@ public sealed class AsyncChunkGenerationPump : IDisposable
     }
 
     /// <summary>
-    /// 主线程立即取得指定 chunk。复用已完成的结果，或接管仍在排队的请求。
+    /// 主线程立即取得指定chunk。复用已完成的结果，或接管仍在排队的请求。
     /// </summary>
     public ChunkData GenerateNow(ChunkCoord coord)
     {
@@ -410,7 +409,7 @@ public sealed class AsyncChunkGenerationPump : IDisposable
 
     /// <summary>
     /// 作废从旧生成状态取得的排队、在途与已完成结果。
-    /// 在途任务完成后会因 epoch 不匹配被丢弃。
+    /// 在途任务完成后会因epoch不匹配被丢弃。
     /// </summary>
     public void Invalidate()
     {
@@ -427,12 +426,11 @@ public sealed class AsyncChunkGenerationPump : IDisposable
         }
     }
 
-    /// <summary>清空队列（语义同 Invalidate）。</summary>
     public void Clear() => Invalidate();
 
     /// <summary>
     /// 等待所有在途生成任务结束（窗口移动 / 世界重建前调用，之后主线程可直接操作生成器）。
-    /// 返回 false 表示超时。
+    /// 返回false表示超时。
     /// </summary>
     public bool WaitForIdle(int timeoutMs = 5000)
     {
@@ -501,7 +499,7 @@ public sealed class AsyncChunkGenerationPump : IDisposable
             long coldSlots = 1;
             // 临时限流仅覆盖首次请求仍会拉取整区前态的阶段。
             bool exclusiveCold = false;
-            // 光照使用同一线程池。队列有积压或上次 GC 已报告高内存负载时，不再增加在途任务。
+            // 光照使用同一线程池。队列有积压或上次GC已报告高内存负载时，不再增加在途任务。
             if (limit > 1 && _pending.Count > 0 && _inFlight < limit)
             {
                 GCMemoryInfo memory = GC.GetGCMemoryInfo();
@@ -635,7 +633,7 @@ public sealed class AsyncChunkGenerationPump : IDisposable
         }
     }
 
-    // 实现预加载接口的生成器使用单槽，Prepare 与 Generate 不会交错。
+    // 实现预加载接口的生成器使用单槽，Prepare与Generate不会交错。
     private void PrepareIfNeeded(ChunkCoord coord)
     {
         if (_preloader == null)

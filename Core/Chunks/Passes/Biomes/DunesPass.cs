@@ -87,7 +87,7 @@ public sealed class DunesPass : BiomePass
         {
             int left = checked((int)_geometry.GetChunkStartX(key)), top = _geometry.GetChunkStartY(key);
             int right = left + _geometry.Width, bottom = top + _geometry.Height;
-            // Smooth 只读取四邻 active。边界外一格只需保留直接笔刷写入，不产生本 owner 的输出。
+            // Smooth只读取四邻active。边界外一格只需保留直接笔刷写入，不产生本owner的输出。
             int stride = _geometry.Height + 2;
             TileSnapshot[] cells = new TileSnapshot[(_geometry.Width + 2) * stride];
             bool[] written = new bool[cells.Length];

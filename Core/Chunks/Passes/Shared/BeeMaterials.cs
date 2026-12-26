@@ -116,7 +116,7 @@ internal static class BeeMaterials
         int end = inputLayer._settings.Height - BeeBottomMargin;
         ulong[][] columns = new ulong[inputLayer._settings.Width][];
         for (int x = 0; x < columns.Length; x++) columns[x] = new ulong[(end + 63) / 64];
-        // 源列在生成第19项时已记录。后续阶段只会在各自的 owner 足迹新增候选。
+        // 源列在生成第19项时已记录。后续阶段只会在各自的owner足迹新增候选。
         foreach (RegionalTileField field in new RegionalTileField[] { inputLayer._region._desert!, inputLayer._region._islands!, inputLayer._region._mushrooms! })
             foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in field.Changes)
                 foreach ((int index, _) in edits) Mark(owner, index);

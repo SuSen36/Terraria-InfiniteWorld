@@ -4,18 +4,18 @@ using Terraria.ID;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 
 /// <summary>
-/// 原版 <c>WorldGen.Mountinater</c> 的 chunk 版本。
+/// 原版 <c>WorldGen.Mountinater</c> 的chunk版本。
 ///
 /// 逐段对齐：
-///   num  = rand(80,120) 初始半径，每步 num -= rand(0,4)；
+///   num  = rand(80,120) 初始半径，每步num -= rand(0,4)；
 ///   num3 = rand(40,55) 步数；
-///   起点 pos = (i, j + num3 / 2)，方向 dir = (rand(-10,11)*0.1, rand(-20,-10)*0.1)；
-///   每步在 [pos ± num * 0.5] 内，对 hypot(dx,dy) &lt; num * rand(80,120) * 0.01 * 0.4 的空格填泥土；
-///   随后 pos += dir，dir.X 受 rand(-10,11)*0.05 扰动并 clamp 到 ±0.5，
-///   dir.Y clamp 到 [-1.5, -0.5]（始终向上）。
+///   起点pos = (i, j + num3 / 2)，方向dir = (rand(-10,11)*0.1, rand(-20,-10)*0.1)；
+///   每步在 [pos ± num * 0.5] 内，对hypot(dx,dy) &lt; num * rand(80,120) * 0.01 * 0.4的空格填泥土；
+///   随后pos += dir，dir.X受rand(-10,11)*0.05扰动并clamp到 ±0.5，
+///   dir.Y clamp到 [-1.5, -0.5]（始终向上）。
 ///
-/// 每步的随机调用都在格子循环之外，因此按 chunk 裁剪遍历不会改变随机序列，
-/// 同一次生成在任何 chunk 上重放结果一致。
+/// 每步的随机调用都在格子循环之外，因此按chunk裁剪遍历不会改变随机序列，
+/// 同一次生成在任何chunk上重放结果一致。
 /// </summary>
 internal static class MountainChunk
 {

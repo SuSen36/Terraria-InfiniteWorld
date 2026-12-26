@@ -53,7 +53,7 @@ public sealed partial class InfiniteWorldMapSystem : ModSystem
 
 	public override void PostUpdatePlayers()
 	{
-		// Player.Update 读取本帧输入并切换样式。只扩展小地图到覆盖层这一步。
+		// Player.Update读取本帧输入并切换样式。只扩展小地图到覆盖层这一步。
 		if (!Main.dedServ && Main.mapEnabled && _mapStyleBeforePlayers == MinimapStyle && Main.mapStyle == OverlayStyle &&
 			Main.LocalPlayer is { active: true, dead: false, mapStyle: true, releaseMapStyle: false } &&
 			ModContent.GetInstance<InfiniteWorldSystem>().TryGetCurrentLayout(out _))

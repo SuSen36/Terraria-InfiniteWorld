@@ -11,7 +11,7 @@ public sealed class InfiniteWorldSegmentProjectile : GlobalProjectile
 
 	public override void PostAI(Projectile projectile) => ModContent.GetInstance<InfiniteWorldSystem>().ConstrainUpdatingEntity(projectile);
 
-	// AI 和碰撞回调也能直接调用 Damage，此时移动钩子可能还没有返回。
+	// AI和碰撞回调也能直接调用Damage，此时移动钩子可能还没有返回。
 	public override bool? CanDamage(Projectile projectile) => CanInteractInSegment(projectile, projectile) ? null : false;
 
 	public override bool? CanHitNPC(Projectile projectile, NPC target) => CanInteractInSegment(projectile, target) ? null : false;
@@ -50,7 +50,7 @@ public sealed class InfiniteWorldSegmentItem : GlobalItem
 {
 	public override void OnSpawn(Item item, IEntitySource source) => ModContent.GetInstance<InfiniteWorldSystem>().ConstrainUpdatingEntity(item, source);
 
-	// 同帧的两个客户端都可能通过本地检查，服务端确认获准后才经原版 ConsumeItem 扣除。
+	// 同帧的两个客户端都可能通过本地检查，服务端确认获准后才经原版ConsumeItem扣除。
 	public override bool ConsumeItem(Item item, Player player) => item.type != ModContent.GetInstance<InfiniteWorldSystem>().PendingInvasionItem;
 
 	public override bool CanPickup(Item item, Player player) => CanInteractInSegment(item, player);

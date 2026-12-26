@@ -13,7 +13,7 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
-/// 保持原版 Ping 的临时生命周期和图标动画，但将 X 坐标存为不随活动窗口移动的全局 tile 坐标。
+/// 保持原版Ping的临时生命周期和图标动画，但将X坐标存为不随活动窗口移动的全局tile坐标。
 /// </summary>
 public sealed class InfiniteWorldPingSystem : ModSystem
 {
@@ -46,7 +46,7 @@ public sealed class InfiniteWorldPingSystem : ModSystem
 	}
 
 	/// <summary>
-	/// 接收全局 Ping 真值。组合地图视图会重复触发原版输入路径，因此同坐标的半秒内重复写入只保留一次。
+	/// 接收全局Ping真值。组合地图视图会重复触发原版输入路径，因此同坐标的半秒内重复写入只保留一次。
 	/// </summary>
 	internal void ReceiveGlobalPing(double globalTileX, float tileY)
 	{
@@ -117,7 +117,7 @@ public sealed class InfiniteWorldPingSystem : ModSystem
 				continue;
 
 			frame.CurrentRow = (byte)((int)(elapsedSeconds * PingFrameRate) % frame.RowCount);
-			// 原版 MapOverlayDrawContext 仍使用当前窗口 local tile X，故仅在绘制边界投影
+			// 原版MapOverlayDrawContext仍使用当前窗口local tile X，故仅在绘制边界投影
 			context.Draw(TextureAssets.MapPing.Value, new Vector2((float)(window.ToLocalX(globalX) + (ping.GlobalTileX - globalX)), ping.TileY), frame, Alignment.Center);
 		}
 	}

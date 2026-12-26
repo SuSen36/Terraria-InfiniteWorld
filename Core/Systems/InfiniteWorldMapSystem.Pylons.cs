@@ -139,7 +139,7 @@ public sealed partial class InfiniteWorldMapSystem
 		Vector2 mouse = Main.MouseScreen / Main.UIScale;
 		for (int i = 0; i < count; i++)
 		{
-			// 全局索引按 X 排序，两侧都从距离玩家最近的晶塔开始。
+			// 全局索引按X排序，两侧都从距离玩家最近的晶塔开始。
 			PylonMarker marker = side[west ? side.Count - 1 - first - i : first + i];
 			Vector2 center = new(x, y + i * PylonPitch);
 			bool hovered = Vector2.DistanceSquared(mouse, center) < MapMarkerRadius * MapMarkerRadius;

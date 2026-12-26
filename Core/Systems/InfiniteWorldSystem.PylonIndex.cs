@@ -28,7 +28,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private void LoadPylonIndex(TagCompound tag)
 	{
-		// ModPylon 的运行时编号取决于加载顺序，跨会话只认模组全名。
+		// ModPylon的运行时编号取决于加载顺序，跨会话只认模组全名。
 		foreach (TagCompound item in tag.GetList<TagCompound>(PylonIndexKey))
 		{
 			GlobalTilePosition tile = new(item.GetLong("x"), item.GetInt("y"));
@@ -63,7 +63,7 @@ public sealed partial class InfiniteWorldSystem
 			tag[PylonIndexKey] = entries;
 	}
 
-	// 只在原版刷新晶塔列表后对账。离窗不是拆除，绝不按旧 local 坐标在新布局内删点。
+	// 只在原版刷新晶塔列表后对账。离窗不是拆除，绝不按旧local坐标在新布局内删点。
 	private void RefreshPylonIndex()
 	{
 		ActiveWindow window = _window!;

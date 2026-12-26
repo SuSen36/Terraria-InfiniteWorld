@@ -11,14 +11,14 @@ using static TerrariaInfiniteWorld.Core.Chunks.Passes.Shared.JungleTileRules;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
 /// <summary>
-/// 蜂巢。对应原版 AddGenerationPass("Hives") 与其调用的
+/// 蜂巢。对应原版AddGenerationPass("Hives") 与其调用的
 /// HiveBiome / HoneyPatchBiome（Terraria.GameContent.Biomes）。
 ///
-/// 原版目标落地数 = 1 + rand(5n, 8n)（n = maxTilesX / 4200），最多试投10000次；由 HiveBiome
-/// 在泥土/丛林草占比 ≥ 75% 的位置凿 rand(2,5) 条隧道，每条隧道由 rand(2,5) 段
-/// CreateHiveTunnel 串成；隧道内核是蜂蜜液体 + 蜂巢墙，外壳是蜂巢块；每个端点再凿一个
-/// 封死的蜜块（2x2 蜂蜜被蜂巢块包住），最后一个端点做幼虫台；撒点成功后还会在
-/// 30..90 格距离上追加 0..4 个蜜块斑块。
+/// 原版目标落地数 = 1 + rand(5n, 8n)（n = maxTilesX / 4200），最多试投10000次；由HiveBiome
+/// 在泥土/丛林草占比 ≥ 75% 的位置凿rand(2,5) 条隧道，每条隧道由rand(2,5) 段
+/// CreateHiveTunnel串成；隧道内核是蜂蜜液体 + 蜂巢墙，外壳是蜂巢块；每个端点再凿一个
+/// 封死的蜜块（2x2蜂蜜被蜂巢块包住），最后一个端点做幼虫台；撒点成功后还会在
+/// 30..90格距离上追加0..4个蜜块斑块。
 ///
 /// 区域生成在第49项登记蜂巢和幼虫位置。第98项读取当时的地形重建支撑并放置幼虫。
 /// 旧版按固定间隔重放蜂巢，在建巢时直接放置幼虫。
@@ -26,26 +26,26 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 public sealed class HivesPass : StructurePass
 {
 	/// <summary>
-	/// 候选点的列间隔。原版撒点数 ≈ 1 + 6.5n（n = 8400/4200 = 2，取 rand(5n,8n) 的均值），
-	/// 即大世界约 14 个；蜂巢总数与世界宽度成正比，所以「宽度 / 数量」这个间隔可直接平移到无限世界。
+	/// 候选点的列间隔。原版撒点数 ≈ 1 + 6.5n（n = 8400/4200 = 2，取rand(5n,8n) 的均值），
+	/// 即大世界约14个；蜂巢总数与世界宽度成正比，所以「宽度 / 数量」这个间隔可直接平移到无限世界。
 	/// </summary>
 	private static readonly int BandSpacing = ComputeBandSpacing();
 
 	/// <summary>
-	/// 蜂巢的外接半径：隧道半径上限 21 加漂移，蜜块斑块再向外 90 + 8。
-	/// 相邻 chunk 靠它判断某个 band 的蜂巢是否可能压到自己身上。
+	/// 蜂巢的外接半径：隧道半径上限21加漂移，蜜块斑块再向外90 + 8。
+	/// 相邻chunk靠它判断某个band的蜂巢是否可能压到自己身上。
 	/// </summary>
 	private const int BboxRadius = 112;
 
 	/// <summary>中心点下沉量：避免蜂巢顶部核心破到岩石层边界上，破坏地下带的分层观感。</summary>
 	private const int BandTopMargin = 40;
 
-	/// <summary>离地狱顶的余量：原版隧道在 maxTilesY - 250 处强制终止，再留 50 格缓冲。</summary>
+	/// <summary>离地狱顶的余量：原版隧道在maxTilesY - 250处强制终止，再留50格缓冲。</summary>
 	private const int UnderworldGuard = 300;
 	private const int ReferenceWidth = 4200;
 
-	// band 派生的三组随机流盐值：位置 / 深度 / 形态各自独立，改一处不会连带抖动另外两处。
-	/// <summary>原版 RandomWorldPoint 的深度跨度：以地表与岩层中点为界的 ±300。</summary>
+	// band派生的三组随机流盐值：位置 / 深度 / 形态各自独立，改一处不会连带抖动另外两处。
+	/// <summary>原版RandomWorldPoint的深度跨度：以地表与岩层中点为界的 ±300。</summary>
 	private const int DepthSpread = 300;
 	private const int SaltCenterX = 4400;
 	private const int SaltCenterY = 4401;
@@ -140,7 +140,7 @@ public sealed class HivesPass : StructurePass
 					// 重试后半段共享同一片丛林，已经接受的蜂巢影响后续选址。一个丛林来源内保持原顺序。
 					int reach = HivePlacement.SourceReach(settings);
 					Rectangle extent = Rectangle.FromLTRB(Math.Max(0, minX - reach), 0, Math.Min(settings.Width, maxX + reach), settings.Height);
-					layer.BindSites([new PassLayer.Site(extent, settings.Seed, Draw)]);
+					layer.BindSites([new PassLayer.Site(extent, settings.Seed, Draw)], resolveAnchors: true);
 
 					void Draw()
 					{
@@ -237,7 +237,7 @@ public sealed class HivesPass : StructurePass
 
 	private static int PickCenterY(ChunkGenContext ctx, long band)
 	{
-		// 原版 Hives 的撒点是 RandomWorldPoint((worldSurface + rockLayer) >> 1, 20, 300, 20)，
+		// 原版Hives的撒点是RandomWorldPoint((worldSurface + rockLayer) >> 1, 20, 300, 20)，
 		// 也就是「地表与岩层的中点 ±300」。这里保持同样的中点与跨度：
 		// 用岩层底到地狱顶的整段会把蜂巢系统性地压到岩层以下，与原版观感不符。
 		int surfaceBase = (int)ctx.WorldSurfaceBase;
@@ -262,7 +262,7 @@ public sealed class HivesPass : StructurePass
 	{
 		var rng = new BandRandom(ctx.Hash(band, SaltShape));
 
-		// 原版：rand(2,5) 条隧道，每条由 rand(2,5) 段 CreateHiveTunnel 串起来。
+		// 原版：rand(2,5) 条隧道，每条由rand(2,5) 段CreateHiveTunnel串起来。
 		int tunnels = rng.Next(2, 5);
 		double x = centerX;
 		double y = centerY;
@@ -273,19 +273,19 @@ public sealed class HivesPass : StructurePass
 			for (int s = 0; s < segments; s++)
 				CarveTunnel(ctx, ref rng, ref x, ref y);
 
-			// 每个端点都凿一个封死的蜜块：外圈蜂巢块、内圈 2x2 蜂蜜。
+			// 每个端点都凿一个封死的蜜块：外圈蜂巢块、内圈2x2蜂蜜。
 			// 这是原版唯一的蜂蜜来源——玩家必须挖开外壳蜂蜜才会流出来。
 			PlaceBlockedHoneyCube(ctx, RoundToLong(x), (int)Math.Round(y));
 		}
 
-		// 原版只在最后一个端点做幼虫台：3x3 空腔 + 蜂巢地板，
+		// 原版只在最后一个端点做幼虫台：3x3空腔 + 蜂巢地板，
 		// 幼虫站的正是这块地板，没有地板幼虫会悬空。
 		long standX = RoundToLong(x);
 		int standY = (int)Math.Round(y);
 		ClearLarvaStand(ctx, standX, standY);
 		PlaceLarva(ctx, standX, standY);
 
-		// 原版撒点成功后追加 0..4 个蜜块斑块，位置在蜂巢外 30..90 格。
+		// 原版撒点成功后追加0..4个蜜块斑块，位置在蜂巢外30..90格。
 		int patches = rng.Next(0, 5);
 		for (int i = 0; i < patches; i++)
 		{
@@ -298,8 +298,8 @@ public sealed class HivesPass : StructurePass
 	}
 
 	/// <summary>
-	/// 单段隧道。原版 CreateHiveTunnel：起始半径 rand(12,21)、步数 rand(10,21)，
-	/// 半径每步 ±20% 抖动，速度初始 ±2 且每步叠加 ±0.5 的加速度，因此虫室是弯曲的。
+	/// 单段隧道。原版CreateHiveTunnel：起始半径rand(12,21)、步数rand(10,21)，
+	/// 半径每步 ±20% 抖动，速度初始 ±2且每步叠加 ±0.5的加速度，因此虫室是弯曲的。
 	/// </summary>
 	private static void CarveTunnel(ChunkGenContext ctx, ref BandRandom rng, ref double x, ref double y)
 	{
@@ -335,12 +335,12 @@ public sealed class HivesPass : StructurePass
 					double dy = Math.Abs(gy - py);
 					double distance = Math.Sqrt(dx * dx + dy * dy);
 
-					// 随机流必须与 chunk 裁剪无关：整块方形无条件抽样，只有落在本 chunk 的格子才落笔。
-					// 否则相邻 chunk 的随机序列会错位，接缝两侧的蜂巢形状就对不上。
+					// 随机流必须与chunk裁剪无关：整块方形无条件抽样，只有落在本chunk的格子才落笔。
+					// 否则相邻chunk的随机序列会错位，接缝两侧的蜂巢形状就对不上。
 					double coreJitter = 1.0 + rng.Next(-10, 11) * 0.005;
 					if (distance < radiusBase * 0.4 * coreJitter)
 					{
-						// 内核：蜂巢墙 + 蜂蜜。原版只有 1/3 概率灌满，其余留空腔，
+						// 内核：蜂巢墙 + 蜂蜜。原版只有1/3概率灌满，其余留空腔，
 						// 所以蜂巢内部是"蜂窝状"而不是一整池蜂蜜。
 						bool filled = rng.Next(3) == 0;
 						FillHiveCore(ctx, gx, gy, filled);
@@ -376,7 +376,7 @@ public sealed class HivesPass : StructurePass
 
 	private static void PlaceBlockedHoneyCube(ChunkGenContext ctx, long x, int y)
 	{
-		// 4x4 方块：内 2x2 是蜂蜜液体，外圈是蜂巢块。
+		// 4x4方块：内2x2是蜂蜜液体，外圈是蜂巢块。
 		for (long i = x - 1; i <= x + 2; i++)
 		{
 			for (int j = y - 1; j <= y + 2; j++)
@@ -391,14 +391,14 @@ public sealed class HivesPass : StructurePass
 
 	private static void ClearLarvaStand(ChunkGenContext ctx, long x, int y)
 	{
-		// 3 宽 × 3 高：上面三格清空（不动液体，原版 active(false) 也不动），
+		// 3宽 × 3高：上面三格清空（不动液体，原版active(false) 也不动），
 		// 底下一格铺蜂巢块当作幼虫的地板。
 		for (long i = x - 1; i <= x + 1; i++)
 		{
 			for (int j = y - 2; j <= y + 1; j++)
 			{
 				if (j == y + 1)
-					// 地板必须无条件盖实：FillHiveShell 会因为墙已经是蜂巢墙而跳过，
+					// 地板必须无条件盖实：FillHiveShell会因为墙已经是蜂巢墙而跳过，
 					// 那样幼虫就会悬在半空。
 					SetTileIfInside(ctx, i, j, TileID.Hive);
 				else
@@ -409,16 +409,16 @@ public sealed class HivesPass : StructurePass
 
 	private static void PlaceLarva(ChunkGenContext ctx, long x, int y)
 	{
-		// 幼虫踩在刚铺的蜂巢地板上（y + 1 是地板，y 就是它站的格子）。
-		// 原版把坐标交给 GenVars.larvaX/larvaY 由后续 "Larva" pass 统一落笔；
-		// 区块版没有 GenVars，直接在这里落一格，避免蜂巢挖开是空的。
+		// 幼虫踩在刚铺的蜂巢地板上（y + 1是地板，y就是它站的格子）。
+		// 原版把坐标交给GenVars.larvaX/larvaY由后续 "Larva" pass统一落笔；
+		// 区块版没有GenVars，直接在这里落一格，避免蜂巢挖开是空的。
 		SetTileIfInside(ctx, x, y, TileID.Larva);
 	}
 
 	private static void PlaceHoneyPatch(ChunkGenContext ctx, long centerX, int centerY)
 	{
-		// 原版 HoneyPatchBiome：半径 8 的蜜块圆盘，中心挖出 4x3 的蜂蜜池，池底铺泥。
-		// 这里省略"向下找 80 格实体"的搜索——斑块本身就嵌在岩石层里，天然被实体包住。
+		// 原版HoneyPatchBiome：半径8的蜜块圆盘，中心挖出4x3的蜂蜜池，池底铺泥。
+		// 这里省略"向下找80格实体"的搜索——斑块本身就嵌在岩石层里，天然被实体包住。
 		for (long dx = -8; dx <= 8; dx++)
 		{
 			for (int dy = -8; dy <= 8; dy++)
@@ -444,8 +444,8 @@ public sealed class HivesPass : StructurePass
 		var tile = ctx.Chunk[lx, ly];
 		tile.HasTile = false;
 		tile.TileType = 0;
-		// 原版空腔会带"honey 标记但液体量为 0"的中间态；
-		// 区块模型里没有这个中间态，直接按量决定液体种类，避免序列化出量 0 的蜂蜜。
+		// 原版空腔会带"honey标记但液体量为0"的中间态；
+		// 区块模型里没有这个中间态，直接按量决定液体种类，避免序列化出量0的蜂蜜。
 		tile.LiquidAmount = filled ? byte.MaxValue : (byte)0;
 		tile.LiquidType = (ushort)(filled ? LiquidID.Honey : LiquidID.Water);
 		tile.WallType = WallID.HiveUnsafe;
@@ -542,8 +542,8 @@ public sealed class HivesPass : StructurePass
 	}
 
 	/// <summary>
-	/// band 内的确定性伪随机流。不用 ctx.HashRange 逐点取值，是因为隧道形态需要
-	/// "顺序消费"的随机序列；用 band 索引播种保证同一 band 在任何 chunk 里重放出同一形状。
+	/// band内的确定性伪随机流。不用ctx.HashRange逐点取值，是因为隧道形态需要
+	/// "顺序消费"的随机序列；用band索引播种保证同一band在任何chunk里重放出同一形状。
 	/// </summary>
 	private struct BandRandom
 	{
@@ -625,7 +625,7 @@ public sealed class HivesPass : StructurePass
         int solid = 0, jungle = 0, grass = 0;
         for (int dy = -hiveRadius; dy <= hiveRadius; dy++)
         {
-            // 剩余行即便全部填满丛林材料也达不到 75% 时，后续检测已无意义。
+            // 剩余行即便全部填满丛林材料也达不到75% 时，后续检测已无意义。
             int remaining = (hiveRadius - dy + 1) * (2 * hiveRadius + 1);
             if (jungle + remaining < 3 * (solid - jungle)) break;
             int radius = Math.Min(hiveRadius, (int)Math.Sqrt(256 - dy * dy));

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
-/// <summary>一次布局变更。所有索引均为本地 section 列号，先搬运仍然可见的列，再清空改绑槽。</summary>
+/// <summary>一次布局变更。所有索引均为本地section列号，先搬运仍然可见的列，再清空改绑槽。</summary>
 internal sealed class WindowColumnTransition
 {
     public WindowColumnTransition(ActiveWindow previous, ActiveWindow next)
@@ -31,7 +31,7 @@ internal sealed class WindowColumnTransition
                 ClearSlots.Add(dest);
         }
 
-        // 从无人再读取的目的槽逆向沿链复制，保住每一列尚未搬走的原版及模组 TileData。
+        // 从无人再读取的目的槽逆向沿链复制，保住每一列尚未搬走的原版及模组TileData。
         for (int head = 0; head < count; head++)
         {
             if (usedAsSource[head])

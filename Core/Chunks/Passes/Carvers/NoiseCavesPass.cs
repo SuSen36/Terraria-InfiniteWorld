@@ -5,8 +5,8 @@ using TerrariaInfiniteWorld.Core.Biomes;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
 
 /// <summary>
-/// 2D 噪声洞穴：按全局坐标求值的纯函数，天然跨 chunk 连续、无需随机流重放。
-/// 通道取 value-noise 零等值线（abs(field) 低值带是连通隧道），空腔取低频 fbm 高阈值。
+/// 2D噪声洞穴：按全局坐标求值的纯函数，天然跨chunk连续、无需随机流重放。
+/// 通道取value-noise零等值线（abs(field) 低值带是连通隧道），空腔取低频fbm高阈值。
 /// </summary>
 public sealed class NoiseCavesPass : ChunkGenPass
 {

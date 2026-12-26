@@ -40,13 +40,13 @@ public sealed partial class InfiniteWorldSystem
 			if (request.Ready is RespawnDestination target && target.Revision == _receivedLayoutRevision && _outgoingLayout == null
 				&& _window!.ContainsGlobal(target.Tile.X, target.Tile.Y))
 				ready = AreSpawnSectionsLoaded(_window.ToLocalX(target.Tile.X), target.Tile.Y);
-			// Prepared 阶段仍要重试，服务端才能在布局确认后提交移窗。
+			// Prepared阶段仍要重试，服务端才能在布局确认后提交移窗。
 			if (!ready && Main.GameUpdateCount >= request.RetryAt)
 				SendPotionRequest(peer, request);
 		}
 		else if (_hardmodeWindow == null)
 		{
-			// 先确定有效床或安全出生点。移窗失败时保留原请求，不能让 Spawn 在错误的窗口继续落地。
+			// 先确定有效床或安全出生点。移窗失败时保留原请求，不能让Spawn在错误的窗口继续落地。
 			if (request.Returning)
 			{
 				// 原点是已访问过的位置。按出发时的列范围返回，避免重新居中引入未探索列。
@@ -184,7 +184,7 @@ public sealed partial class InfiniteWorldSystem
 			}
 		}
 
-		// 预热和布局确认期间可能收到同一请求；已落地时只补发坐标和 section。
+		// 预热和布局确认期间可能收到同一请求；已落地时只补发坐标和section。
 		if (valid && peer.PotionTransfer is { Result: RespawnDestination ready } transfer && transfer.Id == request.Id &&
 			_window!.ContainsGlobal(ready.Tile.X, ready.Tile.Y))
 		{

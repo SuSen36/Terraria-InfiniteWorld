@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
@@ -86,18 +85,21 @@ public sealed class MushroomPatchesPass : BiomePass
         private readonly Rectangle _desertArea;
         private RegionalTileRunner _runner = null!;
         internal readonly List<Point> Centers = new();
-        private readonly Dictionary<int, (int Low, int High)> _ranges = new();
+        private readonly (int Low, int High)[] _ranges;
+        private int _firstColumn = int.MaxValue, _lastColumn = -1;
+        private int _brushSlot = -1;
+        private JungleBlock _brushPage = null!;
 
         internal MushroomField(RegionalTileField previous, ChunkGenContext ctx) : base(previous,
             ChunkGenerator.RegionalMushroomVersion, ctx.Chunk.GeneratorVersion,
             ChunkGenPipeline.RequireInput(ctx, ChunkGenerator.RegionalMushroomVersion).Contract)
         {
             _desertArea = Region.DesertState.Underground;
+            _ranges = new (int, int)[_settings.Width];
         }
 
         internal void Draw(ChunkCoord owner, List<(Point Center, int Seed)> candidates)
         {
-            _ranges.Clear();
             int left = checked((int)Geometry.GetChunkStartX(owner)), top = Geometry.GetChunkStartY(owner);
             int bottom = Math.Min(top + Geometry.Height, _settings.Height);
             ChunkRandomState key = new(_settings.Seed, checked(_firstChunk + owner.X));
@@ -115,7 +117,6 @@ public sealed class MushroomPatchesPass : BiomePass
             foreach ((Point center, int seed) in candidates)
             ProjectCandidate(center.X, () =>
             {
-                _ranges.Clear();
                 bool allowed = true;
                 for (int x = center.X - ExclusionRadius; allowed && x < center.X + ExclusionRadius; x += 3)
                 for (int y = center.Y - ExclusionRadius; y < center.Y + ExclusionRadius; y += 3)
@@ -133,6 +134,8 @@ public sealed class MushroomPatchesPass : BiomePass
                 for (int i = 0; i < CompanionCount; i++)
                     ShroomPatch(center.X + _random.Next(-CompanionRadius, CompanionRadius + 1),
                         center.Y + _random.Next(-CompanionRadius, CompanionRadius + 1));
+                _brushSlot = -1;
+                _brushPage = null!;
                 if (!Centers.Contains(center))
                 {
                     int index = Centers.FindIndex(existing => existing.X > center.X);
@@ -141,12 +144,11 @@ public sealed class MushroomPatchesPass : BiomePass
                 IncludeTrial(owner);
                 SpreadAndShape();
             });
-            _ranges.Clear();
             if (Region._desert!.Changes.TryGetValue(owner, out (int Index, TileSnapshot Tile)[]? desert))
                 foreach ((int index, _) in desert) Include(left + index / Geometry.Height, top + index % Geometry.Height);
             if (_settings.NotTheBees)
                 foreach ((int x, int y) in Region._grass.Value[owner]) Include(x, y);
-            if (_ranges.Count != 0)
+            if (_lastColumn >= _firstColumn)
             {
                 _random = new RegionalTileRunner.TrajectoryRandom(key.HashRange(owner.Y, _version, 0, int.MaxValue));
                 SpreadAndShape();
@@ -168,11 +170,32 @@ public sealed class MushroomPatchesPass : BiomePass
 
         private void Include(int x, int y)
         {
-            for (int col = Math.Max(0, x-1); col <= Math.Min(_settings.Width-1, x+1); col++)
+            _firstColumn = Math.Min(_firstColumn, x);
+            _lastColumn = Math.Max(_lastColumn, x);
+            ref (int Low, int High) range = ref _ranges[x];
+            // High为开区间，零表示本次没有写入。相邻列只在扩散前合并一次。
+            range.Low = range.High == 0 ? y : Math.Min(range.Low, y);
+            range.High = Math.Max(range.High, y + 1);
+        }
+
+        // 只在一次候选试画内复用已隔离的写页。第一次写仍由Cell完成邻页隔离和首格登记。
+        private ref TileSnapshot BrushCell(int x, int y)
+        {
+            (int column, int offset) = _columnIndex[x];
+            (int row, int localY) = _rowIndex[y];
+            int slot = column + row, index = offset + localY;
+            if (slot != _brushSlot)
             {
-                (int low, int high) = _ranges.GetValueOrDefault(col, (_settings.Height, 0));
-                _ranges[col] = (Math.Min(low, y-1), Math.Max(high, y+1));
+                Cell(x, y, true);
+                _brushPage = _blocks[BufferSlot(slot)]!;
+                _brushSlot = slot;
             }
+            else if (!_brushPage.Dirty[index])
+            {
+                _brushPage.Dirty[index] = true;
+                _brushPage.Modified.Add(index);
+            }
+            return ref _brushPage.Tiles[index];
         }
 
         internal void ShroomPatch(int x, int y)
@@ -184,7 +207,7 @@ public sealed class MushroomPatchesPass : BiomePass
             double first = steps - 1.0, cx = x, cy = y - steps * 0.3;
             double vx = _random.Next(-100, 101) * 0.005, vy = _random.Next(-200, -100) * 0.005;
             // 同一斑内只有排液，没有补液。每列保留上次已检查过的连续内段，边缘仍按原距离逐格判断。
-            // cx 每步累加两次 vx，最大水平位移是每步一格，不能按半格预留。
+            // cx每步累加两次vx，最大水平位移是每步一格，不能按半格预留。
             int halfWidth = (int)Math.Ceiling(size * 0.5 + steps) + 2;
             Span<(int Start, int End)> drained = stackalloc (int, int)[2 * halfWidth + 1];
             drained.Clear();
@@ -213,7 +236,7 @@ public sealed class MushroomPatchesPass : BiomePass
                     int innerStart = firstRow + 2, innerEnd = endRow - 2;
                     if (cleared.Start < endRow && cleared.End > firstRow)
                     {
-                        // 0.4 × 1.05 是随机泥刷的最大半径。外圈没有 carve，每行恰好推进一次。
+                        // 0.4 × 1.05是随机泥刷的最大半径。外圈没有carve，每行恰好推进一次。
                         double brush = radius * 0.4 * 1.05;
                         double rows = Math.Sqrt(Math.Max(0, brush * brush - dx2)) / 2.3;
                         if (firstRow >= cleared.Start)
@@ -221,15 +244,20 @@ public sealed class MushroomPatchesPass : BiomePass
                         if (endRow <= cleared.End)
                             endRow = Math.Clamp((int)Math.Ceiling(cy + rows) + 1, Math.Max(firstRow, cleared.Start), endRow);
                     }
-                    if (innerEnd - innerStart > cleared.End - cleared.Start) cleared = (innerStart, innerEnd);
                     if (firstRow > top) trajectory.Advance(firstRow - top);
                     for (int j = firstRow; j < endRow; j++)
                     {
                         double dy = (j-cy)*2.3, distance = Math.Sqrt(dx2 + dy*dy);
-                        if (distance < radius*0.8 && Cell(i,j).LiquidType == LiquidID.Lava) Cell(i,j,true).LiquidAmount = 0;
                         bool carve = distance < radius*0.2 && j < cy;
-                        if (!carve && distance >= radius*0.4*(0.95 + trajectory.NextDouble()*0.1)) continue;
-                        ref TileSnapshot tile = ref Cell(i,j,true);
+                        bool paint = carve || distance < radius*0.4*(0.95 + trajectory.NextDouble()*0.1);
+                        if (!paint)
+                        {
+                            if (distance < reach && (j < cleared.Start || j >= cleared.End) && Cell(i,j).LiquidType == LiquidID.Lava)
+                                BrushCell(i,j).LiquidAmount = 0;
+                            continue;
+                        }
+                        ref TileSnapshot tile = ref BrushCell(i,j);
+                        if (tile.LiquidType == LiquidID.Lava) tile.LiquidAmount = 0;
                         if (carve) tile.HasTile = false;
                         else
                         {
@@ -238,6 +266,7 @@ public sealed class MushroomPatchesPass : BiomePass
                         }
                         if (tile.WallType != 0) tile.WallType = 80;
                     }
+                    if (innerEnd - innerStart > cleared.End - cleared.Start) cleared = (innerStart, innerEnd);
                     if (endRow < bottom) trajectory.Advance(bottom - endRow);
                 }
                 cx += vx; cy += vy; cx += vx;
@@ -265,7 +294,7 @@ public sealed class MushroomPatchesPass : BiomePass
 
         private void PlaceRunnerMud(int x, int y, bool lava)
         {
-            ref TileSnapshot tile = ref Cell(x,y,true);
+            ref TileSnapshot tile = ref BrushCell(x,y);
             bool resist = tile.TileType is 45 or 147 or 189 or 190 or 196 or 460 or 396 or 400 or 401 or 397 or 398 or 399 or 404 or 368 or 367 or 226 or 237 ||
                 tile.TileType == Sand && _desertArea.Contains(x,y) || tile.TileType == 1 && y < _region._worldSurface + _random.Next(-50,50);
             if (!resist) tile.TileType = TileID.Mud;
@@ -280,24 +309,48 @@ public sealed class MushroomPatchesPass : BiomePass
         {
             int width = _settings.Width, height = _settings.Height;
             SortedSet<int> grass = new();
-            foreach (int x in _ranges.Keys.Order())
-                for (int y = Math.Max(_region._worldSurface, _ranges[x].Low); y <= Math.Min(height - 1, _ranges[x].High); y++)
+            for (int x = Math.Max(0, _firstColumn - 1); x <= Math.Min(width - 1, _lastColumn + 1); x++)
+            {
+                int low = height, high = -1;
+                for (int col = Math.Max(0, x - 1); col <= Math.Min(width - 1, x + 1); col++)
                 {
-                    ref TileSnapshot tile = ref Cell(x,y);
+                    (int start, int end) = _ranges[col];
+                    if (end == 0) continue;
+                    low = Math.Min(low, start - 1);
+                    high = Math.Max(high, end);
+                }
+                (int column, int offset) = _columnIndex[x];
+                int stride = Geometry.Height;
+                bool interior = offset > 0 && offset + stride < Geometry.Width * stride;
+                int pageEnd = -1, buffer = -1;
+                JungleBlock page = null!;
+                for (int y = Math.Max(_region._worldSurface, low); y <= Math.Min(height - 1, high); y++)
+                {
+                    if (y >= pageEnd)
+                    {
+                        (int row, int localY) = _rowIndex[y];
+                        buffer = BufferSlot(column + row);
+                        page = _blocks[buffer] ??= LoadInput(Geometry.GetChunkCoord(x, y));
+                        pageEnd = y - localY + stride;
+                    }
+                    int index = offset + y + stride - pageEnd;
+                    ref TileSnapshot tile = ref page.Tiles[index];
                     if (!tile.HasTile) continue;
                     if (tile.TileType == TileID.Mud && x >= 50 && x < width-50 && y >= 50 && y < height-50)
                     {
                         bool exposed = false;
-                        for (int col = x-1; col <= x+1; col++)
-                            for (int row = y-1; row <= y+1; row++)
+                        bool onPage = interior && y > pageEnd - stride && y + 1 < pageEnd;
+                        for (int col = -1; col <= 1; col++)
+                            for (int row = -1; row <= 1; row++)
                             {
-                                ref TileSnapshot near = ref Cell(col,row);
+                                ref readonly TileSnapshot near = ref (onPage ? ref page.Tiles[index + col * stride + row] : ref Cell(x + col,y + row));
                                 if (!near.HasTile || near.TileType is 165 or 187 or 484 or 485) exposed = true;
                                 if (near.LiquidType == LiquidID.Lava && near.LiquidAmount > 0) { exposed = false; break; }
                             }
                         if (exposed)
                         {
                             tile = ref Cell(x,y,true);
+                            page = _blocks[buffer]!;
                             tile.TileType = TileID.MushroomGrass;
                             tile.TileColor = 0;
                             tile.InvisibleBlock = tile.FullbrightBlock = false;
@@ -305,6 +358,10 @@ public sealed class MushroomPatchesPass : BiomePass
                     }
                     if (tile.TileType == TileID.MushroomGrass) grass.Add(x*height+y);
                 }
+            }
+            if (_lastColumn >= _firstColumn) Array.Clear(_ranges, _firstColumn, _lastColumn - _firstColumn + 1);
+            _firstColumn = int.MaxValue;
+            _lastColumn = -1;
             while (grass.Count != 0)
             {
                 int index = grass.Min;
@@ -380,7 +437,7 @@ public sealed class MushroomPatchesPass : BiomePass
             }
             else if (!valid)
             {
-                // 母本 TileFrame 对165仍递归调用 CheckTight，不能用 destroyObject 跳过相邻装饰。
+                // 母本TileFrame对165仍递归调用CheckTight，不能用destroyObject跳过相邻装饰。
                 for (int row = top; row < top + height; row++)
                 {
                     if (!Cell(x, row).HasTile || Cell(x, row).TileType != Cell(x, y).TileType) continue;

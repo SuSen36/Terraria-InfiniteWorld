@@ -2,42 +2,31 @@ TerrariaInfiniteWorld Changelog
 
 0.2.1
 =====
-- Added pylon markers to the left and right edges of the full-screen map. Hover to see a pylon's name and distance, left-click to travel, or right-click to cycle through destinations.
-- Distant pylons now stay aligned with teammate markers at the map edges. Clicking a dimmed pylon no longer shifts the active window.
-- Golem's head, fists and body now leave and return to the active window together, preserving health and combat phase. This prevents window shifts from falsely registering a kill.
-- Improved long-distance respawns. The server prepares the player's bed or world spawn and waits for the client to load the area. If the bed is no longer valid, the player respawns at world spawn instead.
-- Fixed explored areas appearing as black strips on the map after respawning in multiplayer.
-- The housing menu now shows town NPCs outside the active window. Their portraits are grayed out until they return to the window.
-- World saves now use the same window layout for vanilla and modded data. This prevents world spawn, modded NPCs and modded blocks from shifting relative to the terrain when reopening a world.
-- Added optional Magic Storage support. Storage components reconnect after window shifts and chunk reloads, and remote access items keep their original targets.
-- Added German, Italian, French, Spanish, Russian, Brazilian Portuguese and Polish translations.
-- Multiple Old One's Army battles can now run at different crystal stands in the same infinite world. Each arena tracks its own waves, countdown, rewards and cleanup.
-- Increased the minimum distance between invasion centers from 375 to 600 tiles. The same spacing applies to Old One's Army arenas. Enemy spawn ranges are unchanged.
-- Invasion progress now follows the player's local battle. Shifting the active window no longer briefly shows progress from a distant battle.
-- Fixed distant bosses and invasions blocking pylon travel in infinite worlds. Both the departure and destination pylons now use the vanilla map interaction range to check for nearby threats. Old One's Army only blocks travel near the Eternia Crystal or its portals. Frost Moon and Pumpkin Moon still block travel worldwide.
-- Applied the same checks to pylons on the map and at its edges. Modded pylons with custom danger checks keep their own rules.
-- Added optional support for ImproveGame 1.8.3 locator globes. Globes now search the player's continuous region and use global coordinates to find the nearest eligible target, even after the active window shifts.
-- Aether globes now verify Shimmer pools and can recover missing lake markers in older worlds. Plantera and Enchanted Sword globes ignore destroyed targets. Using these globes no longer scans the entire active window.
-- Fixed multiplayer globe markers failing to update when their positions changed but the number of markers stayed the same. The server now confirms the final result before notifying the player.
-- Updated pylon messages in all nine supported languages. Renamed the English world evil option from "Coexist" to "Both" and revised the Spanish, French, and Brazilian Portuguese wording.
-
-0.2.1
-=====
-- 全屏地图左右两侧新增视野外的晶塔标记。悬停可查看晶塔名称和距离，左键传送，右键翻页切换目标。
-- 远处的晶塔标记与队友标记使用相同的地图边距，不再随距离增加向地图中央偏移。点击灰色晶塔图标不再触发窗口平移。
+- 全屏地图左右两侧新增视野外的晶塔标记，与队友标记使用相同的地图边距，不再随距离增加向地图中央偏移。悬停可查看晶塔名称和距离，左键传送，右键翻页切换目标；点击灰色晶塔图标不再触发窗口平移。
+  Added pylon markers to the left and right edges of the full-screen map. Distant pylons now stay aligned with teammate markers at the map edges instead of shifting toward the center with distance. Hover to see a pylon's name and distance, left-click to travel, or right-click to cycle through destinations. Clicking a dimmed pylon no longer shifts the active window.
 - 窗口平移时，石巨人的头部、双拳和身体会一起移出或返回活动窗口，并保留血量和战斗阶段，避免部件分离导致误判击杀。
-- 改进了远距离死亡后的复活流程。服务器会准备床或世界出生点所在区域，待客户端加载完成后再复活。床失效时改用世界出生点。
-- 修复了多人游戏中复活后，地图上已探索区域出现黑色竖条的问题。
-- 住房菜单现在也会显示活动窗口外的城镇NPC。灰色头像仅供查看，居民回到窗口内后即可正常分配住房。
-- 保存世界时，原版数据和模组数据现在使用同一套窗口布局，避免重新进入世界后，出生点、模组NPC和模组方块相对原版地形整体偏移。
-- 新增对Magic Storage的可选兼容。窗口平移或区块重载后，存储组件会重新连接，远程访问物品仍指向原来的目标。
-- 新增德语、意大利语、法语、西班牙语、俄语、巴西葡萄牙语和波兰语翻译。
-- 同一无限世界可在多座永恒水晶座同时挑战撒旦军队。各战场独立计算波次、倒计时和奖励，战斗结束时只清理本战场。
-- 普通入侵的最小中心间距从375格增至600格，撒旦军队也遵循这一间距。敌怪生成范围不变。
-- 入侵进度条只显示玩家所在战场的进度，修复了窗口平移时远处战场的进度条短暂闪现的问题。
-- 修复了无限世界中远处的Boss和入侵事件阻止晶塔传送的问题。出发晶塔和目标晶塔均按原版地图交互范围检查附近的威胁。撒旦军队按局部入侵处理，仅在永恒水晶或传送门附近限制晶塔传送。霜月和南瓜月期间仍会全局禁用晶塔传送。
-- 地图内和地图边缘的晶塔使用相同的判定规则。自定义危险判定的模组晶塔保留原有规则。
-- 新增对ImproveGame 1.8.3定位球的可选兼容。定位球只在玩家所在的连续区域内查找目标，窗口平移后仍会按全局坐标选择最近的有效目标。
-- 以太定位球现在会核实微光湖，并可找回旧存档中缺失的湖泊标记。世纪之花和附魔剑定位球会忽略已被破坏的目标。使用这些定位球时不再扫描整个活动窗口。
-- 修复了多人游戏中定位球标记位置变化但数量不变时未同步的问题。现在由服务器确认最终结果后通知玩家。
-- 更新了全部九种语言的晶塔提示。英文世界邪恶选项由“Coexist”改为“Both”，并调整了西班牙语、法语和巴西葡萄牙语的措辞。
+  Golem's head, fists and body now leave and return to the active window together, preserving health and combat phase. This prevents window shifts from falsely registering a kill.
+- 新增对Magic Storage的兼容。窗口平移或区域重新加载后，存储组件会重新连接，远程访问物品仍指向原来的目标。
+  Added Magic Storage support. Storage components reconnect after window shifts and area reloads, and remote access items keep their original targets.
+- 新增德语、意大利语、法语、西班牙语、俄语、巴西葡萄牙语和波兰语翻译。更新了全部九种语言的晶塔提示，英文世界邪恶选项由“Coexist”改为“Both”，并调整了西班牙语、法语和巴西葡萄牙语的措辞。
+  Added German, Italian, French, Spanish, Russian, Brazilian Portuguese and Polish translations. Updated pylon messages in all nine supported languages. Renamed the English world evil option from "Coexist" to "Both" and revised the Spanish, French, and Brazilian Portuguese wording.
+- 普通入侵的最小中心间距从375格增至600格，撒旦军队也遵循这一间距，敌怪生成范围不变。入侵进度条只显示玩家所在战场的进度，修复了窗口平移时远处战场的进度条短暂闪现的问题。
+  Increased the minimum distance between invasion centers from 375 to 600 tiles. The same spacing applies to Old One's Army arenas. Enemy spawn ranges are unchanged. Invasion progress now follows the player's local battle. Shifting the active window no longer briefly shows progress from a distant battle.
+- 修复了无限世界中远处的Boss和入侵事件阻止晶塔传送的问题。出发晶塔和目标晶塔均按原版地图交互范围检查附近的威胁，地图内和地图边缘的晶塔使用相同的判定规则；自定义危险判定的模组晶塔保留原有规则。撒旦军队按局部入侵处理，仅在永恒水晶或传送门附近限制晶塔传送。霜月和南瓜月期间仍会全局禁用晶塔传送。
+  Fixed distant bosses and invasions blocking pylon travel in infinite worlds. Both the departure and destination pylons now use the vanilla map interaction range to check for nearby threats. Applied the same checks to pylons on the map and at its edges. Modded pylons with custom danger checks keep their own rules. Old One's Army only blocks travel near the Eternia Crystal or its portals. Frost Moon and Pumpkin Moon still block travel worldwide.
+- 新增对ImproveGame 1.8.3定位球的兼容，并改进了全部定位球的行为与同步。定位球只在玩家当前所在区域寻找最近的有效目标，会核实目标是否有效，并可找回旧存档中缺失的标记。修复了多人游戏中定位球标记位置变化但数量不变时未同步的问题，现在由服务器确认最终结果后通知玩家。
+  Added support for ImproveGame 1.8.3 locator globes and improved locator globe behavior and synchronization. Globes now search the player's current region for the nearest eligible target, verify target validity, and can recover missing markers in older worlds. Fixed multiplayer globe markers failing to update when their positions changed but the number of markers stayed the same. The server now confirms the final result before notifying the player.
+- 附属模组现在可以向无限世界插入地形生成步骤。新增地形与已有地形采用一致的生成规则。
+  Add-ons can now insert terrain generation steps into infinite worlds. Newly generated terrain follows the same rules as existing terrain.
+- 晶塔不再限制每种只能放置一座。改为同型晶塔之间至少间隔169格的横向距离，按全局坐标判定，包含活动窗口之外的晶塔。
+  Pylons are no longer limited to one per type. Placing another pylon of the same type now requires at least 169 tiles of horizontal distance from the nearest existing one, checked against every pylon in the world, including those outside the active window.
+- 随机传送药水的落点现在覆盖全世界已生成的地形，不再局限于当前加载的视野。传送前会先把活动窗口平移到目标区域，且永远不会选择未生成的地形；找不到有效落点时原地不动。
+  Teleportation potions can now pick destinations anywhere in previously generated terrain, instead of only the currently loaded area. The active window moves to the destination before the teleport, and ungenerated terrain is never chosen; if no valid spot is found, you stay in place.
+- 两种邪恶共存的世界中，腐化与猩红地形改为沿世界随机分段分布，不再固定为左半与右半。
+  In "Both" world evil worlds, corruption and crimson patches are now assigned as independent random segments along the world instead of fixed left and right halves.
+- 活木不再沿树干整体替换原有墙壁。活木墙现在只铺设在树干通道入口处。
+  Living trees no longer replace existing walls along the trunk. Living wood walls are now only placed at the carved trunk entrance.
+- 新增对Better Potions的兼容。墓碑药水可以返回死亡地点，即使该位置在活动窗口之外；传送前会先加载目标区域。
+  Added Better Potions support. The grave potion can return you to your death location even when it lies outside the active window; the destination area is loaded before the teleport.
+- 世界初次加载更快，长时间探索的内存占用更低，世界保存也更快。
+  Initial world loading is faster, long exploration sessions use less memory, and world saves are quicker.

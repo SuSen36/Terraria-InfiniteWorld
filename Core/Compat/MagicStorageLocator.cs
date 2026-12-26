@@ -11,7 +11,7 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Compat;
 
-// PortableAccess、PortableCraftingAccess 等均继承 Locator。只给这些物品附加状态。
+// PortableAccess、PortableCraftingAccess等均继承Locator。只给这些物品附加状态。
 [ExtendsFromMod(MagicStorageCompat.ModName)]
 public sealed class MagicStorageLocator : GlobalItem
 {
@@ -50,7 +50,7 @@ public sealed class MagicStorageLocator : GlobalItem
 		int world = Main.worldID;
 		Point16 point = locator.Location;
 		bool known = _targets.TryGetValue(world, out GlobalTilePosition target);
-		// 自己投影出的 NegativeOne 表示暂时离窗，不等于玩家解除了链接。
+		// 自己投影出的NegativeOne表示暂时离窗，不等于玩家解除了链接。
 		if (!known || (_projectedWorld == world && point != _lastPoint))
 		{
 			if (point.Y > 0 && move.Previous.ContainsLocal(point.X, point.Y))

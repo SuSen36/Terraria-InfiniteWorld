@@ -4,7 +4,7 @@ using Terraria.ID;
 namespace TerrariaInfiniteWorld.Core.Biomes;
 
 /// <summary>
-/// 群系注册表。管理所有 BiomeData 实例。
+/// 群系注册表。管理所有BiomeData实例。
 /// </summary>
 public static class BiomeRegistry
 {
@@ -28,7 +28,7 @@ public static class BiomeRegistry
 	}
 
 	/// <summary>
-	/// 注册所有内置群系。在 ModSystem.Load 中调用。
+	/// 注册所有内置群系。在ModSystem.Load中调用。
 	/// 顺序：地表群系 → 地下群系 → 地狱群系。
 	/// </summary>
 	public static void RegisterVanillaBiomes()
@@ -217,7 +217,7 @@ public static class BiomeRegistry
 			ValleyWeight = 25,
 			TreeInfo = new BiomeTreeInfo
 			{
-				Styles = { TileID.LivingWood }, // 仙人掌（由 CactusPass 处理）
+				Styles = { TileID.LivingWood }, // 仙人掌（由CactusPalmCoralPass处理）
 				Density = 0.28,
 			},
 			GrassDensity = 0.0,

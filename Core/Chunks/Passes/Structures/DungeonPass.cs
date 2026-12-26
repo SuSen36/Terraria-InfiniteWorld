@@ -75,6 +75,33 @@ public sealed class DungeonPass : StructurePass
 
     internal sealed record Result(GlobalTilePosition Entrance, GlobalTilePosition Routing, ushort CrackedType, int? FinalX);
 
+    // 入口两段最大外伸 ceil(29×0.6 + 49×1.15 + 2) = 76，最高房间还能横移19格。
+    // 沿用母本走廊的100格边距。只查海岸来源，不创建海滩层，也不消耗地牢随机流。
+    private const int CoastMargin = 100;
+
+    internal static int ResolveLocation(TerrainProfile profile, long regionIndex)
+    {
+        TerrainRegionSettings settings = profile.Regions!;
+        int x = settings.DungeonLocation;
+        Int128 origin = (Int128)regionIndex * settings.Width;
+        Int128 axis = origin + x;
+        if (x > 0 && x < settings.Width && profile.PublishedLevels != null &&
+            BeachesPass.OceanBasin.FirstOverlap(profile, (axis - CoastMargin, axis + CoastMargin + 1)) is { } coast)
+        {
+            int west = checked((int)(coast.Left - origin)) - CoastMargin - 1;
+            int east = checked((int)(coast.Right - origin)) + CoastMargin;
+            // 优先留在Reset原选址带；狭窄世界放不下时向内陆让出完整入口。
+            const int beachGap = 50;
+            bool left = x < settings.Width / 2;
+            bool westFits = left ? west >= settings.LeftBeach + beachGap : west >= settings.Width * 4 / 5;
+            bool eastFits = left ? east < settings.Width / 5 : east < settings.RightBeach - beachGap;
+            if (westFits && eastFits) x = x - west < east - x ? west : east;
+            else if (westFits || eastFits) x = westFits ? west : east;
+            else x = left ? east : west;
+        }
+        return x;
+    }
+
     private sealed class DungeonLayout(PassLayer layer)
     {
         private const ushort DungeonTreeWood = TileID.LivingWood;
@@ -82,6 +109,7 @@ public sealed class DungeonPass : StructurePass
         private const ushort DungeonTreeWall = WallID.LivingWoodUnsafe;
 
         private int _dEnteranceX, _numDRooms, _numDDoors, _numDungeonPlatforms;
+        private int _coastLeft = int.MinValue, _coastRight = int.MaxValue;
 
         private int _dungeonX, _dungeonY, _dMinX, _dMinY, _dMaxX, _dMaxY;
 
@@ -148,6 +176,16 @@ public sealed class DungeonPass : StructurePass
 
         internal void MakeDungeon(int x, int y)
         {
+            // 楼梯从最高房间起步。复用前置海沙的稀疏来源，只在朝向岸线时折返，不切断通道。
+            if (layer.Region.Profile.PublishedLevels != null)
+            {
+                foreach (BeachesPass.OceanBasin.Cell coast in layer.Region._ocean.Value.Cells)
+                {
+                    int center = checked((int)(coast.Center - (Int128)layer.RegionOriginX));
+                    if (center < x) _coastLeft = Math.Max(_coastLeft, center + coast.Radius + CoastMargin);
+                    else _coastRight = Math.Min(_coastRight, center - coast.Radius - CoastMargin - 1);
+                }
+            }
             _dEnteranceX = 0;
             _numDRooms = 0;
             _numDDoors = 0;
@@ -764,21 +802,20 @@ public sealed class DungeonPass : StructurePass
                     int num55 = layer._random.Next(_dMinX, _dMaxX);
                     int num56 = layer._random.Next(_dMinY, _dMaxY);
                     layer.SelectEventColumn(num55);
-                    int spreadExtent = (int)Math.Ceiling((double)num54 * 0.4);
-                    for (int num57 = num55 - spreadExtent; num57 <= num55 + spreadExtent; num57++)
+                    double radius = num54 * 0.4;
+                    int extent = (int)Math.Ceiling(radius) - 1;
+                    int top = Math.Max(num56 - extent, (int)layer._region._worldSurface + 1);
+                    for (int col = num55 - extent; col <= num55 + extent; col++)
                     {
-                        for (int num58 = num56 - spreadExtent; num58 <= num56 + spreadExtent; num58++)
+                        int dx = col - num55;
+                        for (int row = top; row <= num56 + extent; row++)
                         {
-                            if ((double)num58 > layer._region._worldSurface)
-                            {
-                                double num59 = Math.Abs(num55 - num57);
-                                double num60 = Math.Abs(num56 - num58);
-                                if (Math.Sqrt(num59 * num59 + num60 * num60) < (double)num54 * 0.4 && (layer.Cell(num57, num58).WallType is >= 7 and <= 9 or >= 94 and <= 99))
-                                {
-                                    SpreadDungeonWall(num57, num58, array[num53]);
-                                    layer.SelectEventColumn(num55);
-                                }
-                            }
+                            int dy = row - num56;
+                            if (dx * dx + dy * dy >= radius * radius) continue;
+                            ref readonly TileSnapshot origin = ref layer.Cell(col, row);
+                            if (origin.WallType is not (>= 7 and <= 9 or >= 94 and <= 99)) continue;
+                            if (origin.WallType == array[num53] && !origin.HasTile) continue;
+                            SpreadDungeonWall((col, row, num55), (ushort)array[num53]);
                         }
                     }
                 }
@@ -1018,20 +1055,15 @@ public sealed class DungeonPass : StructurePass
                 {
                     for (int l = num6; l < num7; l++)
                     {
-                        layer.Cell(k, l, true).LiquidAmount = 0;
-                        if (!(layer.Cell(k, l).WallType is >= 7 and <= 9 or >= 94 and <= 99))
+                        ref TileSnapshot tile = ref layer.Cell(k, l, true);
+                        tile.LiquidAmount = 0;
+                        if (tile.WallType is not (>= 7 and <= 9 or >= 94 and <= 99))
                         {
-                            layer.Cell(k, l, true).WallType = 0;
-                            layer.Cell(k, l, true).HasTile = true;
-                            layer.Cell(k, l, true).TileType = tileType;
+                            tile.WallType = 0;
+                            tile.HasTile = true;
+                            tile.TileType = tileType;
                         }
-                    }
-                }
-                for (int m = num4 + 1; m < num5 - 1; m++)
-                {
-                    for (int n = num6 + 1; n < num7 - 1; n++)
-                    {
-                        layer.Cell(m, n, true).WallType = (ushort)wallType;
+                        if (k > num4 && k < num5 - 1 && l > num6 && l < num7 - 1) tile.WallType = (ushort)wallType;
                     }
                 }
                 int num11 = 0;
@@ -1071,6 +1103,8 @@ public sealed class DungeonPass : StructurePass
                 {
                     num3 = 0;
                 }
+                if (zero.X < 0 && val.X + zero.X < _coastLeft || zero.X > 0 && val.X + zero.X > _coastRight)
+                    zero.X = -zero.X;
                 val += zero;
                 if (val.Y < layer._region._worldSurface)
                 {
@@ -1214,6 +1248,34 @@ public sealed class DungeonPass : StructurePass
                 }
             }
             return true;
+        }
+
+        // 房间与走廊先按原墙决定是否砌砖，内圈换墙不影响其它格的判定。
+        private void FillDungeonShell(Rectangle bounds, (ushort Brick, int Wall) material)
+        {
+            if (bounds.Width > 0 && bounds.Height > 0)
+            {
+                _dMinX = Math.Min(_dMinX, bounds.Left);
+                _dMaxX = Math.Max(_dMaxX, bounds.Right - 1);
+                _dMaxY = Math.Max(_dMaxY, bounds.Bottom - 1);
+            }
+            for (int x = bounds.Left; x < bounds.Right; x++)
+            {
+                bool inner = x > bounds.Left && x < bounds.Right - 1;
+                for (int y = bounds.Top; y < bounds.Bottom; y++)
+                {
+                    ref TileSnapshot tile = ref layer.Cell(x, y, true);
+                    tile.LiquidAmount = 0;
+                    if (tile.WallType is not (>= 7 and <= 9 or >= 94 and <= 99))
+                    {
+                        tile.HasTile = true;
+                        tile.TileType = material.Brick;
+                        tile.Slope = 0;
+                        tile.HalfBlock = false;
+                    }
+                    if (inner && y > bounds.Top && y < bounds.Bottom - 1) tile.WallType = (ushort)material.Wall;
+                }
+            }
         }
 
         private void DungeonHalls(int i, int j, ushort tileType, int wallType, bool forceX = false)
@@ -1631,39 +1693,7 @@ public sealed class DungeonPass : StructurePass
                 {
                     num13 = layer._settings.Height;
                 }
-                for (int m = num10; m < num11; m++)
-                {
-                    for (int n = num12; n < num13; n++)
-                    {
-                        if (m < _dMinX)
-                        {
-                            _dMinX = m;
-                        }
-                        if (m > _dMaxX)
-                        {
-                            _dMaxX = m;
-                        }
-                        if (n > _dMaxY)
-                        {
-                            _dMaxY = n;
-                        }
-                        layer.Cell(m, n, true).LiquidAmount = 0;
-                        if (!(layer.Cell(m, n).WallType is >= 7 and <= 9 or >= 94 and <= 99))
-                        {
-                            layer.Cell(m, n, true).HasTile = true;
-                            layer.Cell(m, n, true).TileType = tileType;
-                            layer.Cell(m, n, true).Slope = 0;
-                        layer.Cell(m, n, true).HalfBlock = false;
-                        }
-                    }
-                }
-                for (int num14 = num10 + 1; num14 < num11 - 1; num14++)
-                {
-                    for (int num15 = num12 + 1; num15 < num13 - 1; num15++)
-                    {
-                        layer.Cell(num14, num15, true).WallType = (ushort)wallType;
-                    }
-                }
+                FillDungeonShell(Rectangle.FromLTRB(num10, num12, num11, num13), (tileType, wallType));
                 int num16 = 0;
                 if (zero.Y == 0.0 && layer._random.Next((int)num + 1) == 0)
                 {
@@ -1701,25 +1731,20 @@ public sealed class DungeonPass : StructurePass
                 {
                     for (int num18 = num12; num18 < num13; num18++)
                     {
-                        layer.Cell(num17, num18, true).Slope = 0;
-                        layer.Cell(num17, num18, true).HalfBlock = false;
-                        if (flag)
+                        ref TileSnapshot tile = ref layer.Cell(num17, num18, true);
+                        tile.Slope = 0;
+                        tile.HalfBlock = false;
+                        if (!flag) tile.HasTile = false;
+                        else if (tile.HasTile || tile.WallType != wallType)
                         {
-                            if (layer.Cell(num17, num18).HasTile || layer.Cell(num17, num18).WallType != wallType)
-                            {
-                                layer.Cell(num17, num18, true).HasTile = true;
-                                layer.Cell(num17, num18, true).TileType = layer._crackedType;
-                            }
+                            tile.HasTile = true;
+                            tile.TileType = layer._crackedType;
                         }
-                        else
-                        {
-                            layer.Cell(num17, num18, true).HasTile = false;
-                        }
-                        layer.Cell(num17, num18, true).Slope = 0;
-                        layer.Cell(num17, num18, true).HalfBlock = false;
-                        layer.Cell(num17, num18, true).WallType = (ushort)wallType;
+                        tile.WallType = (ushort)wallType;
                     }
                 }
+                if (zero.X < 0 && val.X + zero.X < _coastLeft || zero.X > 0 && val.X + zero.X > _coastRight)
+                    zero.X = -zero.X;
                 val += zero;
                 if (flag3 && num9 > layer._random.Next(10, 20))
                 {
@@ -1787,39 +1812,7 @@ public sealed class DungeonPass : StructurePass
                 {
                     num10 = layer._settings.Height;
                 }
-                for (int k = num7; k < num8; k++)
-                {
-                    for (int l = num9; l < num10; l++)
-                    {
-                        if (k < _dMinX)
-                        {
-                            _dMinX = k;
-                        }
-                        if (k > _dMaxX)
-                        {
-                            _dMaxX = k;
-                        }
-                        if (l > _dMaxY)
-                        {
-                            _dMaxY = l;
-                        }
-                        layer.Cell(k, l, true).LiquidAmount = 0;
-                        if (!(layer.Cell(k, l).WallType is >= 7 and <= 9 or >= 94 and <= 99))
-                        {
-                            layer.Cell(k, l, true).Slope = 0;
-                        layer.Cell(k, l, true).HalfBlock = false;
-                            layer.Cell(k, l, true).HasTile = true;
-                            layer.Cell(k, l, true).TileType = tileType;
-                        }
-                    }
-                }
-                for (int m = num7 + 1; m < num8 - 1; m++)
-                {
-                    for (int n = num9 + 1; n < num10 - 1; n++)
-                    {
-                        layer.Cell(m, n, true).WallType = (ushort)wallType;
-                    }
-                }
+                FillDungeonShell(Rectangle.FromLTRB(num7, num9, num8, num10), (tileType, wallType));
                 num7 = (int)(val2.X - num * 0.5);
                 num8 = (int)(val2.X + num * 0.5);
                 num9 = (int)(val2.Y - num * 0.5);
@@ -1860,8 +1853,9 @@ public sealed class DungeonPass : StructurePass
                 {
                     for (int num12 = num9; num12 < num10; num12++)
                     {
-                        layer.Cell(num11, num12, true).HasTile = false;
-                        layer.Cell(num11, num12, true).WallType = (ushort)wallType;
+                        ref TileSnapshot tile = ref layer.Cell(num11, num12, true);
+                        tile.HasTile = false;
+                        tile.WallType = (ushort)wallType;
                     }
                 }
                 val2 += val;
@@ -2859,32 +2853,31 @@ public sealed class DungeonPass : StructurePass
             }
         }
 
-        private void SpreadDungeonWall(int x, int y, int wallType)
+        private readonly Queue<(int X, int Y)> _wallFrontier = new();
+
+        private void SpreadDungeonWall((int X, int Y, int Anchor) start, ushort wallType)
         {
-            Queue<(int X, int Y)> frontier = new();
-            HashSet<(int X, int Y)> visited = new();
-            frontier.Enqueue((x,y));
-            // 保留 FIFO 顺序。前沿越过锚点的相邻列页时再切换事件带。
-            layer.SelectEventColumn(x);
-            int eventPage = x / ChunkGeometry.DefaultWidth;
-            while (frontier.TryDequeue(out (int X,int Y) point))
+            // 只有异色通路会扩张，写入目标墙即为访问标志。保留母本的FIFO顺序和实心边缘写入。
+            int anchorPage = start.Anchor / ChunkGeometry.DefaultWidth;
+            int eventPage = anchorPage;
+            _wallFrontier.Enqueue((start.X, start.Y));
+            while (_wallFrontier.TryDequeue(out (int X, int Y) point))
             {
                 (int col, int row) = point;
-                if (!visited.Add(point) || col < 1 || row < 1 || col >= layer._settings.Width - 1 || row >= layer._settings.Height - 1) continue;
+                if (col < 1 || row < 1 || col >= layer._settings.Width - 1 || row >= layer._settings.Height - 1) continue;
                 int page = col / ChunkGeometry.DefaultWidth;
                 if (Math.Abs(page - eventPage) > 1)
                 {
                     layer.SelectEventColumn(col);
                     eventPage = page;
                 }
-                TileSnapshot tile = layer.Cell(col,row);
-                if (!layer.SolidCell(col,row) && tile.WallType != wallType && tile.WallType is not (0 or 244))
-                {
-                    layer.Cell(col,row,true).WallType = (ushort)wallType;
-                    foreach ((int dx, int dy) in UnderworldTerrain.LiquidNeighbors) frontier.Enqueue((col+dx,row+dy));
-                }
-                else if (tile.HasTile) layer.Cell(col,row,true).WallType = (ushort)wallType;
+                ref readonly TileSnapshot tile = ref layer.Cell(col, row);
+                bool spread = tile.WallType != wallType && tile.WallType is not (0 or 244) && !layer.SolidCell(col, row);
+                if (spread || tile.HasTile) layer.Cell(col, row, true).WallType = wallType;
+                if (!spread) continue;
+                foreach ((int dx, int dy) in UnderworldTerrain.LiquidNeighbors) _wallFrontier.Enqueue((col + dx, row + dy));
             }
+            if (eventPage != anchorPage) layer.SelectEventColumn(start.Anchor);
         }
 
         private void DecorateDungeon(ushort brick, int[] array)
@@ -3252,7 +3245,7 @@ public sealed class DungeonPass : StructurePass
                         if (layer.Cell(num, num3 - 1).HasTile && layer.Cell(num, num3 - 1).TileType == tileType)
                         {
                             bool flag = false;
-                            for (int i = Math.Max(num - 15, 1); i <= Math.Min(num + 14, layer._settings.Width - 1); i++)
+                            for (int i = Math.Max(num - 15, 1); !flag && i <= Math.Min(num + 14, layer._settings.Width - 1); i++)
                             {
                                 for (int j = Math.Max(num3 - 15, 1); j <= Math.Min(num3 + 14, layer._settings.Height - 1); j++)
                                 {
@@ -4363,7 +4356,7 @@ public sealed class DungeonPass : StructurePass
             return false;
         }
 
-        // 地牢装饰检查相邻图格的材料 ID，即使该格已经失活。
+        // 地牢装饰检查相邻图格的材料ID，即使该格已经失活。
         private static bool DungeonTileLighted(ushort type) => type is
             4 or 17 or 19 or 20 or 22 or 26 or 27 or 31 or >= 33 and <= 35 or 37 or 42 or 49 or 58 or 61 or >= 70 and <= 72 or
             76 or 77 or 83 or 84 or 92 or 93 or 95 or 96 or 98 or 100 or 109 or 125 or 126 or 129 or 133 or 140 or
@@ -4501,7 +4494,7 @@ public sealed class DungeonPass : StructurePass
                     if (tile is { HasTile: true, TileType: 19, HalfBlock: false, Slope: 0 }) FrameDungeonPlatform(col,row);
                     else if (tile is { HasTile: true, TileType: 135 } && !layer.Cell(col, row + 1).HasTile)
                     {
-                        // 箭头替换支撑砖前有一次空格刷帧，母本 Check1x1 在这里拆除压力板。
+                        // 箭头替换支撑砖前有一次空格刷帧，母本Check1x1在这里拆除压力板。
                         ref TileSnapshot plate = ref layer.Cell(col, row, true);
                         plate.HasTile = plate.HalfBlock = plate.Inactive = plate.InvisibleBlock = plate.FullbrightBlock = false;
                         plate.TileType = plate.TileColor = plate.TileFrameNumber = 0;
@@ -4525,6 +4518,19 @@ public sealed class DungeonPass : StructurePass
                     else UnderworldPass.FrameHellNeighbor(layer, col, row, 0, col == x && row == y, underworld: true);
                 }
             layer.FramingStructureObjects = previousMode;
+        }
+
+        private bool CanAttachDungeonSwitch(int x, int y)
+        {
+            bool supported = layer.SolidCell(x, y + 1);
+            for (int col = x - 1; !supported && col <= x + 1; col += 2)
+            {
+                ref readonly TileSnapshot side = ref layer.Cell(col, y);
+                if (!side.HasTile || side.Inactive || side.HalfBlock || side.Slope != 0 || TileID.Sets.NotReallySolid[side.TileType]) continue;
+                supported = layer.SolidCell(col, y) || TileID.Sets.IsBeam[side.TileType] ||
+                    side.TileType == TileID.Trees && layer.Cell(col, y - 1).TileType == TileID.Trees && layer.Cell(col, y + 1).TileType == TileID.Trees;
+            }
+            return supported;
         }
 
         private void PlaceDungeonDecor(int x, int y, int type, int style = 0, int direction = -1)
@@ -4562,22 +4568,22 @@ public sealed class DungeonPass : StructurePass
                         && (!picture || tile.WallType != 0) && (type != 93 || tile.LiquidAmount == 0);
                 }
                 if (picture || hanging || type is 136 or 137) continue;
-                TileSnapshot floor = layer.Cell(col,y+1);
-                bool table = floor.HasTile && !floor.Inactive && (floor.TileType is 14 or 18 or 19 or 87 or 88 or 101);
-                if (type is 93 or 354 or 355)
+                ref readonly TileSnapshot floor = ref layer.Cell(col, y + 1);
+                IRegionalStructureAdapter rules = layer._settings.StructureRules;
+                if (type is 13 or 33 or 49 or 50 or 103)
                 {
-                    bool platform = layer._settings.StructureRules.IsPlatform(floor.TileType);
-                    valid &= floor.HasTile && !floor.Inactive && !floor.HalfBlock
-                        && (floor.Slope == 0 || (platform && floor.Slope is 1 or 2))
-                        && (platform || floor.TileType != layer._crackedType && SolidGenerationMaterial(floor.TileType));
+                    // Place2x1的书本只要求active，单格桌饰要求nactive。
+                    valid &= floor.HasTile && (type == 103 || !floor.Inactive) && rules.IsTable(floor.TileType);
+                    continue;
                 }
-                else
-                {
-                    valid &= type is 13 or 33 or 49 or 50 or 103 ? table : layer.StructureSupport(col,y+1) || (type == 100 && table);
-                }
+                // SolidTile2(x,y)允许平台上斜面；Place2x2使用Tile重载，另接受桌面。
+                bool platform = rules.IsPlatform(floor.TileType);
+                bool solid = !floor.HalfBlock && (floor.Slope == 0 || type != 100 && platform && floor.Slope is 1 or 2) &&
+                    (platform || floor.TileType != layer._crackedType && SolidGenerationMaterial(floor.TileType));
+                valid &= floor.HasTile && !floor.Inactive && (solid || type == 100 && rules.IsTable(floor.TileType));
             }
             if (hanging) valid &= layer.Cell(x,y-1) is { HasTile: true, Inactive: false } ceiling && ceiling.TileType != layer._crackedType && SolidGenerationMaterial(ceiling.TileType);
-            if (type == 136) valid &= anchor.WallType != 0 || layer.SolidCell(x-1,y) || layer.SolidCell(x+1,y) || layer.SolidCell(x,y+1);
+            if (type == 136 && anchor.WallType == 0) valid &= CanAttachDungeonSwitch(x, y);
             if (valid && type == 88) valid = UnderworldPass.ReserveHellDresser(layer, left,top);
             if (valid)
             {

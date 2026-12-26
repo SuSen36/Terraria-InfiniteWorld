@@ -5,20 +5,20 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 /// <summary>
-/// 表层规则 Pass，按群系规则确定表层方块。
+/// 表层规则Pass，按群系规则确定表层方块。
 ///
-/// 在已稳定的基础地形（NOISE / TerrainShape 阶段产物）上，按 biome + 深度条件替换表层材料。
+/// 在已稳定的基础地形（NOISE / TerrainShape阶段产物）上，按biome + 深度条件替换表层材料。
 ///
 /// 规则执行顺序（每列从上到下）：
-///   1. 空气 above surface → 跳过
+///   1. 空气above surface → 跳过
 ///   2. ON_FLOOR + 水下 → UnderwaterSurfaceTileReplacements
 ///   3. ON_FLOOR + 无水下 → SurfaceTileReplacements
-///   4. 泥土层（地表以下、岩层以上）→ DirtLayer 替换
-///   5. 岩层顶部（stone_depth &lt; SubSurfaceDepth）→ SubSurface 替换
-///   6. 岩层深处（stone_depth &gt;= SubSurfaceDepth）→ RockLayer 替换
-///   7. 深层渐变带（DeepGradientStart 到 DeepGradientEnd）→ 概率性 DeepLayer 替换
+///   4. 泥土层（地表以下、岩层以上）→ DirtLayer替换
+///   5. 岩层顶部（stone_depth &lt; SubSurfaceDepth）→ SubSurface替换
+///   6. 岩层深处（stone_depth &gt;= SubSurfaceDepth）→ RockLayer替换
+///   7. 深层渐变带（DeepGradientStart到DeepGradientEnd）→ 概率性DeepLayer替换
 ///
-/// 其中第 7 步为深层垂直渐变。
+/// 其中第7步为深层垂直渐变。
 /// </summary>
 public sealed class BiomeSurfacePass : ChunkGenPass
 {
@@ -152,7 +152,7 @@ public sealed class BiomeSurfacePass : ChunkGenPass
 
 	/// <summary>
 	/// 垂直渐变随机判定。
-	/// t = 0 时概率为 0，t = 1 时概率为 1，中间线性增长。
+	/// t = 0时概率为0，t = 1时概率为1，中间线性增长。
 	/// 确定性哈希，确保同一位置结果一致。
 	/// 深层渐变与确定性扰动的条件组合。
 	/// </summary>

@@ -72,7 +72,7 @@ public class JungleChestsPass : ChunkGenPass
                     Rectangle bounds = Rectangle.FromLTRB(side + 40 - clearance, top - clearance,
                         side + half - 40 + clearance, bottom + clearance);
                     ChunkRandomState domain = new(layer._settings.Seed, layer.PlantGlobalX(side));
-                    layer.BindSites([new PassLayer.Site(bounds, domain.HashRange(version, SaltCenterX, 0, int.MaxValue), DrawHuts)]);
+                    layer.BindSites([new PassLayer.Site(bounds, domain.HashRange(version, SaltCenterX, 0, int.MaxValue), DrawHuts)], resolveAnchors: true);
 
                     void DrawHuts()
                     {
@@ -247,7 +247,7 @@ public class JungleChestsPass : ChunkGenPass
                     List<PassLayer.Site> sites = new(huts.Count);
                     foreach (Point hut in huts)
                     {
-                        // GetNextJungleChestItem 按建屋顺序推进一次，包含失败的箱；不按请求页的先后计数。
+                        // GetNextJungleChestItem按建屋顺序推进一次，包含失败的箱；不按请求页的先后计数。
                         int lootIndex = layer.JungleLootIndex++;
                         const int margin = RegionalTerrain.FrameDepthLimit + 3;
                         Rectangle bounds = new(hut.X - margin, hut.Y - margin, 2 * margin + 1, StructureChestPlacement.FeatureSearchDepth + 2 * margin);

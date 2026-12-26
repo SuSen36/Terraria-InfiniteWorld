@@ -2375,7 +2375,7 @@ internal static class TreeGrowth
             ref TileSnapshot tile = ref inputLayer.Cell(x, y, true);
             // 蜘蛛墙上的蛛网在建图禁止掉落时仍会执行掉落判定。
             if (inputLayer._version == ChunkGenerator.RegionalSettleLiquidsAgainVersion && tile.TileType == 51 && tile.WallType == 62) inputLayer._random.Next(4);
-            // RangeFrame 折断宝石树时，母本即使在专服也会为粒子抽取随机数。
+            // RangeFrame折断宝石树时，母本即使在专服也会为粒子抽取随机数。
             if (inputLayer._version == ChunkGenerator.RegionalStalacVersion && tile.TileType is >= 583 and <= 589)
                 for (int dust = 0; dust < 10; dust++) inputLayer._random.Next(10);
             tile.HasTile = tile.HalfBlock = tile.Inactive = tile.InvisibleBlock = tile.FullbrightBlock = false;

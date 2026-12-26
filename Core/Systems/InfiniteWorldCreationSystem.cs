@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -36,14 +35,11 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_descriptionText")]
 	private static extern ref UIText DescriptionText(UIWorldCreation self);
 
-	[UnsafeAccessor(UnsafeAccessorKind.Method)]
-	private static extern void AssignRandomWorldName(UIWorldCreation self);
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_previewPlate")]
+	private static extern ref readonly UIWorldCreationPreview PreviewPlate(UIWorldCreation self);
 
-	[UnsafeAccessor(UnsafeAccessorKind.Method)]
-	private static extern void AssignRandomWorldSeed(UIWorldCreation self);
-
-	[UnsafeAccessor(UnsafeAccessorKind.Method)]
-	private static extern void UpdateInputFields(UIWorldCreation self);
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_evil")]
+	private static extern ref readonly byte PreviewEvil(UIWorldCreationPreview preview);
 
 	[UnsafeAccessor(UnsafeAccessorKind.Method)]
 	private static extern void UpdatePreviewPlate(UIWorldCreation self);
@@ -54,10 +50,9 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 	internal static bool CreatingBothEvils { get; private set; }
 	private static bool _limitsExtended;
 
-	// 三个选项和难度按钮依赖 UIWorldCreation 的私有枚举，访问器无法声明相同的字段签名。
-	private static FieldInfo? _optionSizeField;
-	private static FieldInfo? _optionDifficultyField;
-	private static FieldInfo? _optionEvilField;
+	// 私有枚举由原版按钮和对应的点击委托传递，不把自定义按钮交给原版强转。
+	private static Action<int>? _selectSize;
+	private static Action<int>? _selectEvil;
 	private static bool _registeredInfiniteIconSource;
 	private static UIElement? _evilButtonContainer;
 	private static string? _evilButtonTagGroup;
@@ -170,9 +165,8 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		_creatingInfiniteWorld = false;
 		CreatingBothEvils = false;
 		_limitsExtended = false;
-		_optionSizeField = null;
-		_optionDifficultyField = null;
-		_optionEvilField = null;
+		_selectSize = null;
+		_selectEvil = null;
 		_registeredInfiniteIconSource = false;
 		_evilButtonContainer = null;
 		_evilButtonTagGroup = null;
@@ -214,43 +208,23 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 
 	private static void OnSetDefaultOptions(On_UIWorldCreation.orig_SetDefaultOptions orig, UIWorldCreation self)
 	{
-		AssignRandomWorldName(self);
-		AssignRandomWorldSeed(self);
-		UpdateInputFields(self);
-
+		orig(self);
 		_sizeChoice = InfiniteWorldSizeId.Infinite;
-		SetWorldCreationField(self, ref _optionSizeField, "_optionSize", 2);
-		SetWorldCreationField(self, ref _optionDifficultyField, "_optionDifficulty", Main.ActivePlayerFileData.Player.difficulty == 3 ? 3 : 0);
-		SetWorldCreationField(self, ref _optionEvilField, "_optionEvil", 0);
+		_selectSize!((int)InfiniteWorldSizeId.Large);
 
 		foreach (GroupOptionButton<InfiniteWorldSizeId> button in _sizeButtons)
 		{
 			button.SetCurrentOption(_sizeChoice);
 		}
 
-		Array? difficultyButtons = typeof(UIWorldCreation).GetField("_difficultyButtons", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(self) as Array;
-		if (difficultyButtons != null)
-		{
-			int difficultyChoice = Main.ActivePlayerFileData.Player.difficulty == 3 ? 3 : 0;
-			foreach (object? button in difficultyButtons)
-			{
-				if (button == null)
-				{
-					continue;
-				}
-
-				button.GetType().GetMethod("SetCurrentOption", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.Invoke(
-					button,
-					new[] { Enum.ToObject(button.GetType().GenericTypeArguments[0], difficultyChoice) });
-			}
-		}
-
 		SyncEvilButtonStates(self);
-		UpdatePreviewPlate(self);
 	}
 
 	private static void OnAddWorldSizeOptions(On_UIWorldCreation.orig_AddWorldSizeOptions orig, UIWorldCreation self, UIElement container, float accumulatedHeight, UIElement.MouseEvent clickEvent, string tagGroup, float usableWidthPercent)
 	{
+		UIElement options = new();
+		orig(self, options, accumulatedHeight, clickEvent, tagGroup, usableWidthPercent);
+		_selectSize = BindVanillaOptions(options, clickEvent);
 		_sizeChoice = InfiniteWorldSizeId.Infinite;
 		TerrariaInfiniteWorld mod = ModContent.GetInstance<TerrariaInfiniteWorld>();
 		RegisterInfiniteIconSource(mod);
@@ -311,6 +285,9 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 
 	private static void OnAddWorldEvilOptions(On_UIWorldCreation.orig_AddWorldEvilOptions orig, UIWorldCreation self, UIElement container, float accumulatedHeight, UIElement.MouseEvent clickEvent, string tagGroup, float usableWidthPercent)
 	{
+		UIElement options = new();
+		orig(self, options, accumulatedHeight, clickEvent, tagGroup, usableWidthPercent);
+		_selectEvil = BindVanillaOptions(options, clickEvent);
 		TerrariaInfiniteWorld mod = ModContent.GetInstance<TerrariaInfiniteWorld>();
 		_evilButtonContainer = container;
 		_evilButtonTagGroup = tagGroup;
@@ -435,13 +412,16 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		cursor.EmitLdarg0();
 		cursor.EmitDelegate((UIWorldCreation creation) =>
 		{
-			CreatingBothEvils = _sizeChoice == InfiniteWorldSizeId.Infinite && GetCurrentEvilChoice(creation) == 0;
+			CreatingBothEvils = false;
 			if (_sizeChoice != InfiniteWorldSizeId.Infinite)
 			{
 				_creatingInfiniteWorld = false;
 				return;
 			}
 
+			// FinishCreatingWorld在最后一次预览后还会解析种子中的邪恶选项。
+			UpdatePreviewPlate(creation);
+			CreatingBothEvils = PreviewEvil(PreviewPlate(creation)) == 0;
 			_creatingInfiniteWorld = true;
 			Main.maxTilesX = InfiniteWorldSizeX;
 			Main.maxTilesY = InfiniteWorldSizeY;
@@ -548,14 +528,13 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			return;
 		}
 
-		SetWorldCreationField(self, ref _optionSizeField, "_optionSize", Math.Min((int)button.OptionValue, 2));
+		_selectSize!(Math.Min((int)button.OptionValue, (int)InfiniteWorldSizeId.Large));
 		_sizeChoice = button.OptionValue;
 		foreach (GroupOptionButton<InfiniteWorldSizeId> sizeButton in _sizeButtons)
 		{
 			sizeButton.SetCurrentOption(button.OptionValue);
 		}
 
-		UpdatePreviewPlate(self);
 		RebuildWorldEvilButtons(self);
 	}
 
@@ -578,35 +557,42 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			return;
 		}
 
-		SetWorldCreationField(self, ref _optionEvilField, "_optionEvil", button.OptionValue);
+		_selectEvil!(button.OptionValue);
 		SyncEvilButtonStates(self);
-		UpdatePreviewPlate(self);
 	}
 
 	private static void SyncEvilButtonStates(UIWorldCreation self)
 	{
-		int currentChoice = GetCurrentEvilChoice(self);
+		// 解析种子后原版先同步滑块，再刷新预览。
+		UpdatePreviewPlate(self);
+		int currentChoice = PreviewEvil(PreviewPlate(self));
 		foreach (GroupOptionButton<int> button in _evilButtons)
 		{
 			button.SetCurrentOption(currentChoice);
 		}
 	}
 
-	private static int GetCurrentEvilChoice(UIWorldCreation self)
+	private static Action<int> BindVanillaOptions(UIElement options, UIElement.MouseEvent select)
 	{
-		_optionEvilField ??= typeof(UIWorldCreation).GetField("_optionEvil", BindingFlags.Instance | BindingFlags.NonPublic);
-		object? value = _optionEvilField?.GetValue(self);
-		return value == null ? 0 : Convert.ToInt32(value);
-	}
-
-	private static void SetWorldCreationField(UIWorldCreation self, ref FieldInfo? field, string fieldName, int value)
-	{
-		field ??= typeof(UIWorldCreation).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
-		if (field == null)
+		const int optionCount = 3;
+		UIElement[] buttons = new UIElement[optionCount];
+		int count = 0;
+		foreach (UIElement button in options.Children)
 		{
-			return;
+			if (button is not IGroupOptionButton || !button.GetSnapPoint(out SnapPoint point))
+				continue;
+			if ((uint)point.Id >= optionCount || buttons[point.Id] != null)
+				throw new InvalidOperationException("Unexpected world creation option ID.");
+			buttons[point.Id] = button;
+			count++;
 		}
+		if (count != optionCount)
+			throw new InvalidOperationException("Missing world creation options.");
 
-		field.SetValue(self, Enum.ToObject(field.FieldType, value));
+		return index =>
+		{
+			UIElement button = buttons[index];
+			select(new UIMouseEvent(button, Vector2.Zero), button);
+		};
 	}
 }

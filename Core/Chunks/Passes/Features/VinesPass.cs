@@ -21,7 +21,7 @@ public sealed class VinesPass : ChunkGenPass
     private const int DensityLimit = 60;
     private const int CandidateSalt = 0x564E;
 
-    // 顺序与 LatePassIndex.Observe 的前六组一致，每个支撑按组、全局列和行派生随机数。
+    // 顺序与LatePassIndex.Observe的前六组一致，每个支撑按组、全局列和行派生随机数。
     private static readonly ushort[] VineTypes =
     {
         TileID.Vines, TileID.JungleVines, TileID.MushroomVines,

@@ -93,24 +93,16 @@ public sealed class GrassPass : ChunkGenPass
         {
             HashSet<(int X, int Y)> seeds = _seeds ?? new();
             _seeds = null;
-            HashSet<(int X, int Y)> neighbors = new();
-            foreach ((int x, int y) in seeds)
-            {
-                neighbors.Add((x - 1, y));
-                neighbors.Add((x + 1, y));
-                neighbors.Add((x, y - 1));
-                neighbors.Add((x, y + 1));
-            }
-            HashSet<(int X, int Y)> dirt = new();
-            foreach (IGrouping<ChunkCoord, (int X, int Y)> points in neighbors.GroupBy(p => _geometry.GetChunkCoord(p.X, p.Y)))
-                CollectGrassDirt(Region, (points, dirt));
+            Dictionary<ChunkCoord, (RegionalTerrain Region, SurfaceInput Input)> pages = new();
             List<(int X, int Y)> result = new();
             HashSet<(int X, int Y)> acceptedEven = new();
             for (int phase = 0; phase <= 1; phase++)
             foreach ((int x, int y) in seeds)
             {
-                if (((x ^ y) & 1) != phase || !dirt.Contains((x - 1, y)) || !dirt.Contains((x + 1, y)) ||
-                    !dirt.Contains((x, y - 1)) || !dirt.Contains((x, y + 1))) continue;
+                if (((x ^ y) & 1) != phase) continue;
+                // 外侧偶格只能否决与之相邻的本列奇格。先验竖向泥土，再按需跨列读横邻。
+                if (x < range.Left && !seeds.Contains((x + 1, y)) || x >= range.Right && !seeds.Contains((x - 1, y))) continue;
+                if (!IsDirt(x, y - 1) || !IsDirt(x, y + 1) || !IsDirt(x - 1, y) || !IsDirt(x + 1, y)) continue;
                 if (phase == 0) acceptedEven.Add((x, y));
                 else if (acceptedEven.Contains((x - 1, y)) || acceptedEven.Contains((x + 1, y)) ||
                          acceptedEven.Contains((x, y - 1)) || acceptedEven.Contains((x, y + 1))) continue;
@@ -119,6 +111,34 @@ public sealed class GrassPass : ChunkGenPass
                 if (Region.GrassWalls?.AcceptsSource(x, y) == true) _wallSeeds.Add((x, y));
             }
             _pages[range.Left / SourceWidth] = result.ToLookup(p => _geometry.GetChunkCoord(p.X, p.Y));
+
+            bool IsDirt(int column, int y)
+            {
+                ChunkCoord key = _geometry.GetChunkCoord(column, y);
+                int width = Region.Settings.Width;
+                int shift = column < 0 ? -width : column >= width ? width : 0;
+                int x = column - shift;
+                if (!pages.TryGetValue(key, out (RegionalTerrain Region, SurfaceInput Input) page))
+                {
+                    Int128 global = (Int128)Region.RegionIndex * width + column;
+                    if (shift != 0 && (global < long.MinValue || global > long.MaxValue)) return false;
+                    RegionalTerrain region = shift == 0 ? Region : Region.Profile.RegionAt((long)global);
+                    ChunkCoord owner = _geometry.GetChunkCoord(x, y);
+                    SurfaceInput input = new(region, owner, Array.Empty<TileSnapshot>());
+                    if (region.Settings.DontStarve)
+                    {
+                        foreach (WaveEdit edit in region._waveEffects.Value.Tiles[owner])
+                            if (edit.Killed) input.Flags[SurfaceCellIndex(edit.X, edit.Y)] |= WaveLayer.Killed;
+                    }
+                    page = (region, input);
+                    pages.Add(key, page);
+                }
+                WaveLayer layers = page.Input.Flags[SurfaceCellIndex(x, y)];
+                TileSnapshot tile = default;
+                if ((layers & WaveLayer.Killed) == 0 && !page.Region.Snow.WritesMaterial(x, y))
+                    page.Input.Decode(ref tile, (x, y, layers));
+                return tile.HasTile && tile.TileType == TileID.Dirt;
+            }
         }
 
         internal void IncludeWallSources(GrassWallPass.Candidates candidates)
@@ -152,35 +172,5 @@ public sealed class GrassPass : ChunkGenPass
             }
         }
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-    }
-
-    private static void CollectGrassDirt(RegionalTerrain region,
-        (IGrouping<ChunkCoord, (int X, int Y)> Points, HashSet<(int X, int Y)> Dirt) query)
-    {
-        ChunkCoord owner = query.Points.Key;
-        int width = region.Settings.Width;
-        int shift = owner.X < 0 ? -width : owner.X >= width / ChunkGeometry.DefaultWidth ? width : 0;
-        if (shift != 0)
-        {
-            Int128 global = (Int128)region.RegionIndex * width + query.Points.First().X;
-            if (global < long.MinValue || global > long.MaxValue) return;
-            region = region.Profile.RegionAt((long)global);
-            owner = new ChunkCoord(owner.X - shift / ChunkGeometry.DefaultWidth, owner.Y);
-        }
-        SurfaceInput input = new(region, owner, Array.Empty<TileSnapshot>());
-        if (region.Settings.DontStarve)
-        {
-            foreach (WaveEdit edit in region._waveEffects.Value.Tiles[owner])
-                if (edit.Killed) input.Flags[SurfaceCellIndex(edit.X, edit.Y)] |= WaveLayer.Killed;
-        }
-        foreach ((int column, int y) in query.Points)
-        {
-            int x = column - shift;
-            WaveLayer layers = input.Flags[SurfaceCellIndex(x, y)];
-            if ((layers & WaveLayer.Killed) != 0 || region.Snow.WritesMaterial(x, y)) continue;
-            TileSnapshot tile = default;
-            input.Decode(ref tile, (x, y, layers));
-            if (tile.HasTile && tile.TileType == TileID.Dirt) query.Dirt.Add((column, y));
-        }
     }
 }

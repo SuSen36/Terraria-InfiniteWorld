@@ -3,7 +3,7 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
-// 只借用正在生成的版本。随机流、写入归属和前态游标随区域层存活，不保存在共享 Pass 实例中。
+// 只借用正在生成的版本。随机流、写入归属和前态游标随区域层存活，不保存在共享Pass实例中。
 internal interface IRegionalPassContext
 {
     RegionalTerrain Region { get; }

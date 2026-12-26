@@ -29,6 +29,14 @@ public sealed partial record TerrainRegionSettings(int Seed, int Width, int Heig
     ushort Copper = 7, ushort Iron = 6, ushort Silver = 9, ushort Gold = 8)
 {
     public bool BothEvils { get; init; }
+
+    private const int EvilClimateSalt = 0x45C9E1A0;
+
+    // 气候段可以跨越旧区边界，不能用区域编号或局部列作为随机域。
+    internal bool IsCrimsonAt(long globalX) => BothEvils
+        ? new ChunkRandomState(Seed, ChunkGeometry.FloorDiv(globalX, BiomeStream.RegionWidth)).HashBool(0, EvilClimateSalt)
+        : Crimson;
+
     // 旧世界缺少该字段时仍按原来的矿种推进区域随机流。
     public bool AllOreVariants { get; init; }
 
@@ -230,7 +238,7 @@ internal sealed class RegionalTerrain
     internal readonly Stack<JungleBlock> TrialBlocks = new();
     internal readonly JungleBlock.Encoder SnapshotEncoder = new();
 
-    // 仅在 GenerationLock 内借出，索引与生成层的列优先块位一致。
+    // 仅在GenerationLock内借出，索引与生成层的列优先块位一致。
     internal sealed class OwnerInput
     {
         internal int Version;
@@ -248,7 +256,8 @@ internal sealed class RegionalTerrain
     {
         {
             Layout = BiomeLayout.At(settings, region);
-            settings = settings with { Jungle = Layout.Jungle };
+            int dungeon = profile.Regions == null ? settings.DungeonLocation : DungeonPass.ResolveLocation(profile, region);
+            settings = settings with { Jungle = Layout.Jungle, DungeonLocation = dungeon };
         }
         Settings = settings;
         RegionIndex = region;

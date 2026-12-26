@@ -3,9 +3,7 @@ using TerrariaInfiniteWorld.Core.Biomes;
 namespace TerrariaInfiniteWorld.Core.World;
 
 /// <summary>
-/// 群系地形参数混合器。
-///
-/// 用 BiomeStream 的段边界混合系数，线性插值相邻群系的地形参数。
+/// 用BiomeStream的段边界混合系数，线性插值相邻群系的地形参数。
 ///
 /// 使用方式：
 ///   var blender = new BiomeBlender(biomeStream);
@@ -18,8 +16,7 @@ public sealed class BiomeBlender
 	private readonly BiomeStream _biomes;
 	private readonly int _blendWidth;
 
-	/// <param name="biomes">群系流</param>
-	/// <param name="blendWidth">过渡带半宽（格数），默认 40 格</param>
+	/// <param name="blendWidth">过渡带半宽（格数），默认40格</param>
 	public BiomeBlender(BiomeStream biomes, int blendWidth = 40)
 	{
 		_biomes = biomes;
@@ -29,9 +26,9 @@ public sealed class BiomeBlender
 	/// <summary>
 	/// 混合地表高度。在群系边界处平滑过渡两个群系的地表偏移。
 	/// </summary>
-	/// <param name="globalX">全局 X 坐标</param>
-	/// <param name="baseSurfaceY">当前地形流计算出的基础地表 Y</param>
-	/// <returns>混合后的地表 Y</returns>
+	/// <param name="globalX">全局X坐标</param>
+	/// <param name="baseSurfaceY">当前地形流计算出的基础地表Y</param>
+	/// <returns>混合后的地表Y</returns>
 	public double BlendSurface(long globalX, double baseSurfaceY)
 	{
 		var blend = _biomes.GetTerrainParamsBlend(globalX, _blendWidth);
@@ -88,9 +85,6 @@ public sealed class BiomeBlender
 	private static double Lerp(double a, double b, double t) => a + t * (b - a);
 }
 
-/// <summary>
-/// 混合后的地形参数。
-/// </summary>
 internal struct TerrainParamsBlended
 {
 	public double SurfaceY;

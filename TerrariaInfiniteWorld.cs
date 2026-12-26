@@ -6,7 +6,7 @@ using TerrariaInfiniteWorld.Core.Systems;
 namespace TerrariaInfiniteWorld;
 
 /// <summary>
-/// Terraria 无限世界模组入口。转发网络包至通信工具类。
+/// Terraria无限世界模组入口。转发网络包至通信工具类。
 /// </summary>
 public sealed class TerrariaInfiniteWorld : Mod
 {

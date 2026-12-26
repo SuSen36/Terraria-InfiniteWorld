@@ -12,14 +12,14 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///
 /// 原版参数：
 ///   num2 = maxTilesX / 4200.0
-///   num3 = (int)(GenVars.statueList.Length * 2 * num2)；大世界 73*2*2 = 292 个
+///   num3 = (int)(GenVars.statueList.Length * 2 * num2)；大世界73*2*2 = 292个
 ///   x    = genRand.Next(20, maxTilesX - 20)
 ///   y    = genRand.Next((int)(worldSurface*2 + rockLayer)/3, maxTilesY - 300)   
-///   oceanDepths(x, y) 成立就换点；沿该列向下找第一个实心块 k，
-///   把 k 上一行作为锚点 PlaceTile(x, k-1, type, forced:true, style)，失败重试至 10000 次。
-///   样式按 statueList 顺序轮转（num 越界归零）。
-///   <c>SetupStatueList</c> 给出 73 项：105/0..43（34 号换成 349/0，43 号换成 105/50），
-///   再追加 63..66,68..73,75,51..62,77,78,67,74,37,2。
+///   oceanDepths(x, y) 成立就换点；沿该列向下找第一个实心块k，
+///   把k上一行作为锚点PlaceTile(x, k-1, type, forced:true, style)，失败重试至10000次。
+///   样式按statueList顺序轮转（num越界归零）。
+///   <c>SetupStatueList</c> 给出73项：105/0..43（34号换成349/0，43号换成105/50），
+///   再追加63..66,68..73,75,51..62,77,78,67,74,37,2。
 ///
 /// 无限世界按建图候选总数折算密度，每个地下候选独立抽样一次。
 /// </summary>

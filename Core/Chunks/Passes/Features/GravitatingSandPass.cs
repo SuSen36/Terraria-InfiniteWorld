@@ -6,7 +6,7 @@ using static TerrariaInfiniteWorld.Core.Chunks.Passes.Shared.GenerationSolidity;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
-/// <summary>沿地表上方的下落材料查找下方支撑，按 ResetToType 填平空隙。</summary>
+/// <summary>沿地表上方的下落材料查找下方支撑，按ResetToType填平空隙。</summary>
 public sealed class GravitatingSandPass : MaterialPass
 {
     public GravitatingSandPass()

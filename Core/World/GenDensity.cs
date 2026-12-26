@@ -6,22 +6,21 @@ namespace TerrariaInfiniteWorld.Core.World;
 /// 原版模式：count = f(maxTilesX * maxTilesY)，基于固定世界面积
 /// 无限世界：density_per_column = count / vanilla_maxTilesX，按列概率采样
 ///
-/// 参考原版大世界 (maxTilesX=8400, maxTilesY=1200) 的计数换算。
-/// 各 Pass 直接调用 ShouldPlace 判断当前列是否触发放置，
-/// 或调用 PerColumn 获取每列期望密度用于连续操作。
+/// 按原版大世界宽度8400与密度换算高度常量1200做计数换算。
+/// 各Pass直接调用ShouldPlace判断当前列是否触发放置，
+/// 或调用PerColumn获取每列期望密度用于连续操作。
 /// </summary>
 public static class GenDensity
 {
-	// --- 原版大世界尺寸基准 ---
-	// 原版世界大小：Small=4200/1200, Medium=6400/1200, Large=8400/1200
-	// 以大世界为换算基准
+	// 原版世界尺寸：Small=4200/1200，Medium=6400/1800，Large=8400/2400
+	// 换算宽度取大世界8400，换算高度沿用1200作为密度基准
 	public const int VanillaLargeMaxTilesX = 8400;
 	public const int VanillaLargeMaxTilesY = 1200;
 
 	/// <summary>
-	/// 用 hash 替代原版的"循环 N 次"模式。
+	/// 用hash替代原版的"循环N次"模式。
 	/// </summary>
-	/// <param name="hash">确定性 hash 值（0 到 int.MaxValue）</param>
+	/// <param name="hash">确定性hash值（0到int.MaxValue）</param>
 	/// <param name="vanillaCount">原版大世界中的总放置次数</param>
 	public static bool ShouldPlace(int hash, double vanillaCount)
 	{
@@ -30,7 +29,7 @@ public static class GenDensity
 		return hash < threshold;
 	}
 
-	/// <summary>用于原版中以 maxTilesX * maxTilesY 面积计算的模式。</summary>
+	/// <summary>用于原版中以maxTilesX * maxTilesY面积计算的模式。</summary>
 	public static bool ShouldPlaceByArea(int hash, double vanillaCount, int maxTilesY)
 	{
 		double density = vanillaCount / (VanillaLargeMaxTilesX * (double)VanillaLargeMaxTilesY / maxTilesY);
@@ -49,9 +48,8 @@ public static class GenDensity
 		return vanillaCount / (VanillaLargeMaxTilesX * (double)VanillaLargeMaxTilesY);
 	}
 
-	// --- 原版各类生成物的大世界计数 ---
-	// 数据来源：原版 WorldGen.cs 中的计数逻辑
-	// 注：部分计数是范围值，取中间值；部分依赖世界 evil 类型
+	// 数据来源：原版WorldGen.cs中的计数逻辑
+	// 注：部分计数是范围值，取中间值；部分依赖世界evil类型
 
 	/// <summary>矿脉总数（Shinies pass）</summary>
 	public static class Ore
@@ -76,7 +74,6 @@ public static class GenDensity
 		public const double Titanium = 120;
 	}
 
-	/// <summary>宝石总数</summary>
 	public static class Gem
 	{
 		public const double Amethyst = 180;
@@ -87,30 +84,21 @@ public static class GenDensity
 		public const double Diamond = 40;
 	}
 
-	/// <summary>生命水晶总数</summary>
 	public const double LifeCrystals = 280;
 
-	/// <summary>雕像总数</summary>
 	public const double Statues = 50;
 
-	/// <summary>浮空岛总数</summary>
 	public const double FloatingIslands = 8;
 
-	/// <summary>金字塔总数</summary>
 	public const double Pyramids = 3;
 
-	/// <summary>陷阱总数</summary>
 	public const double Traps = 120;
 
-	/// <summary>宝箱（地下）总数</summary>
 	public const double BuriedChests = 180;
 
-	/// <summary>宝箱（水面）总数</summary>
 	public const double WaterChests = 25;
 
-	/// <summary>蜘蛛洞总数</summary>
 	public const double SpiderCaves = 8;
 
-	/// <summary>宝石洞总数</summary>
 	public const double GemCaves = 5;
 }

@@ -7,6 +7,7 @@ using MonoMod.Cil;
 using ReLogic.Utilities;
 using Terraria;
 using Terraria.GameContent;
+using Terraria.GameContent.Tile_Entities;
 using Terraria.GameContent.UI;
 using Terraria.ID;
 using Terraria.IO;
@@ -49,8 +50,10 @@ public sealed partial class InfiniteWorldSystem
 			_gameplayCompatibilityHooksRegistered = true;
 			IL_Main.UpdateTime_SpawnTownNPCs += PatchDungeonNpcRespawn;
 			IL_NPC.AI_007_TownEntities += PatchDungeonNpcHome;
+			On_TETeleportationPylon.Place += PlaceVanillaPylon;
 			On_TeleportPylonsSystem.DoesPositionHaveEnoughNPCs += CheckPylonHousing;
-			On_TeleportPylonsSystem.RequestImmediateUpdate += (orig, system) =>
+			// RequestImmediateUpdate可能内联，直接在原版列表重建后标记索引待对账。
+			On_TeleportPylonsSystem.UpdatePylonsListAndBroadcastChanges += (orig, system) =>
 			{
 				orig(system);
 				if (!UsesRemoteWindowState && system == Main.PylonSystem && IsInfiniteWorld)
@@ -95,6 +98,7 @@ public sealed partial class InfiniteWorldSystem
 			IL_NPC.SpawnNPC += PatchInvasionDistance;
 			On_Main.UpdateInvasion_Inner += AdvanceInvasions;
 			On_Player.ItemCheck_UseEventItems += UseInvasionItem;
+			RegisterPirateMapDropHook();
 			On_NPC.checkDead += CreditInvasionKill;
 			On_NPC.CreateBrickBoxForWallOfFlesh += CreateWallOfFleshBox;
 			On_WorldGen.StartHardmode += StartWindowHardmode;
@@ -150,7 +154,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private void PatchInvasionTarget(ILContext il)
 	{
-		// 原版存档中的 invasionX 只记录相对行程，避免远端 long 坐标转 double 后丢失每帧增量。
+		// 原版存档中的invasionX只记录相对行程，避免远端long坐标转double后丢失每帧增量。
 		ILCursor cursor = new(il);
 		int sites = 0;
 		while (cursor.TryGotoNext(MoveType.After, i => i.MatchLdsfld<Main>(nameof(Main.spawnTileX))))
@@ -229,7 +233,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private void StartWindowHardmode(On_WorldGen.orig_StartHardmode orig)
 	{
-		// 在原版安排后台任务之前固定视图，不等待生成线程设置 IsGeneratingHardMode。
+		// 在原版安排后台任务之前固定视图，不等待生成线程设置IsGeneratingHardMode。
 		bool starting = !Main.hardMode && !UsesRemoteWindowState && IsInfiniteWorld && _hardmodeWindow == null;
 		if (starting)
 			_hardmodeWindow = _window;
@@ -244,7 +248,7 @@ public sealed partial class InfiniteWorldSystem
 		}
 	}
 
-	// GenVars 不随存档保留。只改原版决定 V 带哪侧向外偏移的读点，不在生成线程改全局地牢位置。
+	// GenVars不随存档保留。只改原版决定V带哪侧向外偏移的读点，不在生成线程改全局地牢位置。
 	private void ProjectHardmodeDungeon(ILContext il)
 	{
 		ILCursor cursor = new(il);
@@ -315,7 +319,7 @@ public sealed partial class InfiniteWorldSystem
 		}
 	}
 
-	// GERunner 每步计算左右扫描界。只取横向包围区间，不扫描图格，也不另抽一次随机宽度。
+	// GERunner每步计算左右扫描界。只取横向包围区间，不扫描图格，也不另抽一次随机宽度。
 	private void CaptureStripeBounds(ILContext il)
 	{
 		ILCursor cursor = new(il);
@@ -428,7 +432,7 @@ public sealed partial class InfiniteWorldSystem
 		ILCursor cursor = new(il);
 		if (cursor.TryGotoNext(MoveType.After, i => i.MatchStfld<Player>(nameof(Player.PotionOfReturnHomePosition))))
 		{
-			// Spawn 可能已移窗。必须在原版发送 PlayerControls 之前改投影，而不是下一帧纠正。
+			// Spawn可能已移窗。必须在原版发送PlayerControls之前改投影，而不是下一帧纠正。
 			cursor.EmitLdarg0();
 			cursor.EmitDelegate<Action<Player>>(player =>
 			{
@@ -475,51 +479,6 @@ public sealed partial class InfiniteWorldSystem
 		return _initialized && _window != null && !Main.gameMenu && player.active && !player.dead;
 	}
 
-	public bool TryTeleportationPotionWithinLoadedView(Player player)
-	{
-		if (!IsInfiniteWorld)
-		{
-			return false;
-		}
-
-		if (!CanOverridePlayerTeleport(player))
-		{
-			return false;
-		}
-
-		if (UsesRemoteWindowState)
-		{
-			return true;
-		}
-
-		int playerX = (int)Math.Floor(player.Center.X / 16d);
-		if (!_window!.TryGetLocalSegment(playerX, out int segmentStart, out int segmentEnd))
-			return false;
-
-		int safePadding = Math.Clamp(RecenterThresholdTiles + 16, 100, Math.Max(100, (segmentEnd - segmentStart) / 4));
-		if (_window.IsContiguous)
-			safePadding = Math.Max(100, RecenterThresholdTiles + 16);
-		int startX = segmentStart + safePadding;
-		int endExclusive = segmentEnd - safePadding;
-		if (endExclusive <= startX)
-		{
-			return false;
-		}
-
-		int rangeX = endExclusive - startX;
-		int rangeY = Math.Max(1, Main.UnderworldLayer - 100);
-		bool canSpawn = false;
-		Vector2 target = player.CheckForGoodTeleportationSpot(ref canSpawn, startX, rangeX, 100, rangeY, new Player.RandomTeleportationAttemptSettings
-		{
-			avoidLava = true,
-			avoidHurtTiles = true,
-			maximumFallDistanceFromOrignalPoint = 100,
-			attemptsBeforeGivingUp = 1000
-		});
-		TeleportPlayer(player, canSpawn ? target : player.position, TeleportationStyleID.TeleportationPotion, !canSpawn);
-		return true;
-	}
-
 	private static void TeleportPlayer(Player player, Vector2 position, int style, bool failed)
 	{
 		player.Teleport(position, style);
@@ -542,7 +501,7 @@ public sealed partial class InfiniteWorldSystem
 		{
 			ActiveWindow previous = system._window!;
 			int playerX = (int)(player.Center.X / 16f);
-			// 原版从海中向内陆找岸，失败时由 Player.MagicConch 自行尝试反方向。
+			// 原版从海中向内陆找岸，失败时由Player.MagicConch自行尝试反方向。
 			if (previous.ContainsLocal(playerX, 0) && generator.FindConchOcean(previous.ToGlobalX(playerX), -crawlOffsetX) is { } sea)
 			{
 				const int crawlLimit = 400, margin = 40;
@@ -565,10 +524,13 @@ public sealed partial class InfiniteWorldSystem
 
 	private static void TeleportationPotionDetour(On_Player.orig_TeleportationPotion orig, Player self)
 	{
-		if (!ModContent.GetInstance<InfiniteWorldSystem>().TryTeleportationPotionWithinLoadedView(self))
-		{
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (!system.IsInfiniteWorld)
 			orig(self);
-		}
+		else if (Main.netMode == NetmodeID.Server && !Program.IsMainThread)
+			Main.QueueMainThreadAction(() => system.StartRandomTeleport(self));
+		else if (!UsesRemoteWindowState)
+			system.StartRandomTeleport(self);
 	}
 
 	private static bool SpawnGetPositionAtWorldSpawnDetour(On_Player.orig_Spawn_GetPositionAtWorldSpawn orig, Player self, ref int floorX, ref int floorY)
@@ -593,7 +555,7 @@ public sealed partial class InfiniteWorldSystem
 			int previousY = Main.spawnTileY;
 			try
 			{
-				// 原版从 Main 取搜索起点。找不到净空时，原版继续用传入的地板坐标。
+				// 原版从Main取搜索起点。找不到净空时，原版继续用传入的地板坐标。
 				floorX = Main.spawnTileX = system._window!.ToLocalX(system._worldSpawnGlobalX);
 				floorY = Main.spawnTileY = system._worldSpawnTileY;
 				if (floorX > 0 && floorX < Main.maxTilesX - 1 && floorY >= WorldSpawnSearchUp + WorldSpawnClearance
@@ -689,7 +651,7 @@ public sealed partial class InfiniteWorldSystem
 		if (reviving && UsesRemoteWindowState && self.whoAmI == Main.myPlayer && !system.CanReviveClient(infinitePlayer))
 			return;
 
-		// 单机没有网络应答。需要换窗时必须在进入原版 Spawn 之前完成，不能把保存期间的推迟当成床失效。
+		// 单机没有网络应答。需要换窗时必须在进入原版Spawn之前完成，不能把保存期间的推迟当成床失效。
 		if (reviving && Main.netMode == NetmodeID.SinglePlayer && system._hasWorldSpawn && system._window != null)
 		{
 			GlobalTilePosition? bed = infinitePlayer.TryGetInfiniteBedSpawn(out long bedX, out int bedY) ? new(bedX, bedY) : null;
@@ -906,7 +868,7 @@ public sealed partial class InfiniteWorldSystem
 		if (_window != null && !UsesRemoteWindowState && Main.hardMode && !WorldGen.gen && strength > 0 && steps > 0
 			&& type is TileID.Cobalt or TileID.Palladium or TileID.Mythril or TileID.Orichalcum or TileID.Adamantite or TileID.Titanium)
 		{
-			// OreRunner 直接写图格，不触发放置回调。中心最多移动 steps - 1 格，另计一格刷帧边界。
+			// OreRunner直接写图格，不触发放置回调。中心最多移动steps - 1格，另计一格刷帧边界。
 			int radius = steps + (int)Math.Ceiling(strength * 0.5);
 			MarkLocalAreaDirty(i - radius, j - radius, i + radius, j + radius);
 		}
@@ -965,7 +927,7 @@ public sealed partial class InfiniteWorldSystem
 				break;
 			}
 
-			// 沙地内陆条件两次比较都跳到失败分支；地表海滩标志则与高度判断共用 false 出口。
+			// 沙地内陆条件两次比较都跳到失败分支；地表海滩标志则与高度判断共用false出口。
 			if (inverse && cursor.Next.MatchBge(out ILLabel outside) && outside.Target == near.Target)
 				far = il.DefineLabel(cursor.Next.Next);
 			else if (!inverse && cursor.Next.MatchCgt() && start.Previous.MatchBgtUn(out ILLabel belowSurface) &&
@@ -1058,7 +1020,7 @@ public sealed partial class InfiniteWorldSystem
 		if (Main.remixWorld && IsInfiniteWorld && !UsesRemoteWindowState)
 		{
 			int tileX = (int)Math.Floor(localX);
-			// 与 ChunkGenContext.RegionStartX 同一分区；玩家中心保留亚图格精度，未映射列不参与区间比较。
+			// 与ChunkGenContext.RegionStartX同一分区；玩家中心保留亚图格精度，未映射列不参与区间比较。
 			x = _initialized && _window is ActiveWindow window && window.ContainsLocal(tileX, 0) && _regionSettings is { } settings
 				? ChunkGeometry.FloorMod(window.ToGlobalX(tileX), settings.Width) + (localX - tileX)
 				: double.NaN;
@@ -1082,7 +1044,7 @@ public sealed partial class InfiniteWorldSystem
 				i => i.MatchLdsfld<Main>(nameof(Main.spawnTileY)), i => i.MatchCall<NPC>(nameof(NPC.UpdateHomeTileState))) &&
 			direction.Index < il.IndexOf(turn.Target) && il.IndexOf(turn.Target) < il.IndexOf(end.Target))
 		{
-			// 复用原版的家坐标更新和 ai 状态写入，只跳过后面的窗口边缘转向。
+			// 复用原版的家坐标更新和ai状态写入，只跳过后面的窗口边缘转向。
 			direction.Goto(turn.Target, MoveType.Before);
 			direction.EmitDelegate<Func<bool>>(() => IsInfiniteWorld);
 			direction.Emit(OpCodes.Brtrue, end);
@@ -1166,7 +1128,7 @@ public sealed partial class InfiniteWorldSystem
 	}
 }
 
-// 地图钩子由地图系统实例持有，避免依赖两个 ModSystem 的加载先后。
+// 地图钩子由地图系统实例持有，避免依赖两个ModSystem的加载先后。
 public sealed partial class InfiniteWorldMapSystem
 {
 	private bool _mapHooksRegistered;

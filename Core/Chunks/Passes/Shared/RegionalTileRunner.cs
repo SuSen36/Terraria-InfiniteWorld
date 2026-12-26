@@ -83,7 +83,7 @@ internal abstract class TrajectoryColumns<T> where T : class
 
 internal sealed class RegionalTileRunner(TerrainRegionSettings settings, Random random, Action<int, int, bool>? carve = null, SandPatchesPass.SandPatchPlan? sand = null, bool continuousEdge = false)
 {
-    // 有种子 Random 的减法序列：拿到连续 55 个结果后，后续结果由间距 55 和 34 的两项唯一确定。
+    // 有种子Random的减法序列：拿到连续55个结果后，后续结果由间距55和34的两项唯一确定。
     // 沙团按步复制游标。洞穴在接缝另一侧仅推进确定不会产生写入的半径抽样。
     internal sealed class TrajectoryRandom : Random
     {
@@ -232,6 +232,9 @@ internal sealed class RegionalTileRunner(TerrainRegionSettings settings, Random 
         ReadOnlySpan<double> limits = sand == null && strength > 0 && steps > 0
             ? RadiusLimits(strength, stackalloc double[JitterCount]) : default;
         int remaining = steps;
+        bool ashPillar = ash && noYChange && trajectory != null && !drunk && vy > 0 && strength <= 50;
+        double previousX = 0, previousY = 0;
+        int previousLeft = 0, previousRight = 0, previousTop = 0, previousBottom = 0;
         while (strength > 0 && remaining > 0)
         {
             if (drunk && rng.Next(30) == 0)
@@ -245,7 +248,8 @@ internal sealed class RegionalTileRunner(TerrainRegionSettings settings, Random 
             // 普通灰烬柱竖直向下且半径只会缩小。越过底边后只剩每步一次水平速度抽样。
             if (ash && noYChange && !drunk && vy > 0 && strength <= 50 && cy - halfSize >= maxY)
             {
-                for (int step = 0; step <= remaining; step++) rng.Next(-10, 11);
+                if (trajectory != null) trajectory.Advance(remaining + 1);
+                else for (int step = 0; step <= remaining; step++) rng.Next(-10, 11);
                 break;
             }
             int left = continuousEdge ? (int)Math.Floor(cx - halfSize) : Math.Max(1, (int)(cx - halfSize));
@@ -275,15 +279,36 @@ internal sealed class RegionalTileRunner(TerrainRegionSettings settings, Random 
                 {
                     if (lava && !continuousEdge && (col < RegionalTerrain.BeachDistance + 50 || col >= settings.Width - RegionalTerrain.BeachDistance - 50)) lava = false;
                     double distanceX = Math.Abs(col - cx);
-                    for (int row = top; row < bottom; row++)
+                    // 同一灰烬柱的写入幂等且不抽样。只略过前一步最小菱形严格内部，边缘仍逐格判定。
+                    int stop = bottom, resume = bottom;
+                    if (ashPillar && col >= previousLeft && col < previousRight)
                     {
-                        // 回调可能消费同一条流，不能预取下一行的扰动。
-                        int jitter = trajectory != null ? trajectory.Next(JitterCount) : rng.Next(-10, 11) + 10;
-                        double limit = limits[jitter];
-                        if (distanceX + Math.Abs(row - cy) >= limit) continue;
-                        if (onHit != null) onHit(col, row, lava);
-                        else Touched.Add((col, row));
+                        double inner = limits[0] - Math.Abs(col - previousX);
+                        int from = Math.Max(Math.Max(top, previousTop), (int)(previousY - inner) + 1);
+                        int to = Math.Min(Math.Min(bottom, previousBottom), (int)(previousY + inner));
+                        if (from < to) (stop, resume) = (from, to);
                     }
+                    int row = top;
+                    while (row < bottom)
+                    {
+                        for (; row < stop; row++)
+                        {
+                            // 回调可能消费同一条流，不能预取下一行的扰动。
+                            int jitter = trajectory != null ? trajectory.Next(JitterCount) : rng.Next(-10, 11) + 10;
+                            if (distanceX + Math.Abs(row - cy) >= limits[jitter]) continue;
+                            if (onHit != null) onHit(col, row, lava);
+                            else Touched.Add((col, row));
+                        }
+                        if (row == bottom) break;
+                        trajectory!.Advance(resume - row);
+                        row = resume;
+                        stop = bottom;
+                    }
+                }
+                if (ashPillar)
+                {
+                    (previousX, previousY) = (cx, cy);
+                    (previousLeft, previousRight, previousTop, previousBottom) = (left, right, top, bottom);
                 }
                 if (tail != 0) ((TrajectoryRandom)rng).Advance(tail);
             }

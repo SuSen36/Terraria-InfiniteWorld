@@ -1,17 +1,13 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Terraria.ID;
-using TerrariaInfiniteWorld.Core.Chunks.Passes.Biomes;
-using TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
-using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.NoiseTerrain;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 using TerrariaInfiniteWorld.Core.World;
 using static TerrariaInfiniteWorld.Core.Chunks.Passes.Shared.GenerationSolidity;
-using static TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers.WavyCavesPass;
 using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
@@ -47,61 +43,120 @@ public sealed class SmoothWorldPass : ChunkGenPass
 
     internal override int InputVersion => _regionalVersion;
 
+    // 只借当前事件页的实时列。跨页仍由Cell按母本的短路顺序取前态，所有写入仍走原脏标路径。
+    internal readonly struct EventColumn
+    {
+        private readonly PassLayer _layer;
+        private readonly TileSnapshot[] _tiles;
+        private readonly int _x, _start, _offset, _height;
+
+        internal EventColumn(PassLayer layer, (int X, int Y) at)
+        {
+            _layer = layer;
+            _x = at.X;
+            (int column, _offset) = layer._columnIndex[_x];
+            (int row, int cell) = layer._rowIndex[at.Y];
+            _start = at.Y - cell;
+            _height = layer.Geometry.Height;
+            int slot = layer.BufferSlot(column + row);
+            JungleBlock page = layer._blocks[slot] ??= layer.LoadInput(layer.Geometry.GetChunkCoord(_x, at.Y));
+            _tiles = page.Tiles;
+        }
+
+        internal int Start => _start;
+        internal int End => _start + _height;
+        internal ref readonly TileSnapshot this[int dx, int y]
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get
+            {
+                int row = y - _start;
+                int index = _offset + dx * _height + row;
+                return ref ((uint)row < (uint)_height && (uint)index < (uint)_tiles.Length
+                    ? ref _tiles[index] : ref _layer.Cell(_x + dx, y));
+            }
+        }
+    }
+
     public override void Apply(ChunkGenContext ctx)
     {
-        ApplyLayer(ctx, static layer =>
+        ApplyLayer(ctx, [MethodImpl(MethodImplOptions.AggressiveOptimization)] static (PassLayer layer) =>
         {
-            ulong[][] candidates = CollectSmoothCandidates(layer);
-            int height = layer._settings.Height;
-            // 保护只在写入时检查，不裁掉轮廓候选；第二轮跳过的坐标仍须逐个推进随机流。
-            for (int sweep = 0; sweep < 2; sweep++)
+            ulong[] candidates = CollectSmoothCandidates(layer);
+            int height = layer._settings.Height, words = (height + 63) / 64;
+            int end = height - SmoothMargin;
+            int lastWord = (end - 1) >> 6;
+            // 第一轮会补块和递归重帧。只在实时页上判断暴露面，不能用入口掩码替代刚改过的邻格。
+            for (int x = SmoothMargin; x < layer._settings.Width - SmoothMargin; x++)
             {
-                for (int x = SmoothMargin; x < layer._settings.Width - SmoothMargin; x++)
+                layer.SelectEventColumn(x);
+                EventColumn page = default;
+                Span<ulong> column = candidates.AsSpan(x * words, words);
+                for (int word = SmoothMargin / 64; word <= lastWord; word++)
                 {
-                    layer.SelectEventColumn(x);
-                    int next = SmoothMargin;
-                    ulong[] column = candidates[x];
-                    for (int word = SmoothMargin / 64; word <= (height - SmoothMargin - 1) / 64; word++)
+                    ulong remaining = ulong.MaxValue;
+                    while ((column[word] & remaining) != 0)
                     {
-                        ulong remaining = ulong.MaxValue;
-                        while ((column[word] & remaining) != 0)
-                        {
-                            int bit = BitOperations.TrailingZeroCount(column[word] & remaining);
-                            int y = word * 64 + bit;
-                            remaining = (ulong.MaxValue - 1) << bit;
-                            if (y < SmoothMargin || y >= height - SmoothMargin) continue;
-                            if (sweep == 0) FirstSweep(x, y);
-                            else
-                            {
-                                while (next < y) { layer._random.Next(2); next++; }
-                                SecondSweep(x, y);
-                                next = y + 1;
-                            }
-                        }
+                        int bit = BitOperations.TrailingZeroCount(column[word] & remaining);
+                        int y = word * 64 + bit;
+                        remaining = (ulong.MaxValue - 1) << bit;
+                        if (y < SmoothMargin || y >= end) continue;
+                        if (y >= page.End) page = new(layer, (x, y));
+                        ref readonly TileSnapshot center = ref page[0, y];
+                        bool covered = y > page.Start && page[0, y - 1].HasTile;
+                        if (!covered || y + 1 == page.End || !page[0, y + 1].HasTile || center.HasTile && TileID.Sets.Conversion.Sand[center.TileType])
+                            FirstSweep((x, y), in page);
+                        // 第二轮只处理露顶实块和已有上坡。重帧可能改变上方支撑，不能沿用写前值。
+                        if (center.Slope is not (1 or 2) && (!center.HasTile || covered && page[0, y - 1].HasTile))
+                            column[word] &= ~(1UL << bit);
                     }
-                    if (sweep == 1)
-                        while (next < height - SmoothMargin) { layer._random.Next(2); next++; }
                 }
+            }
+
+            // 第二轮只改坡面，不再增删方块。按母本逐格抽取随机数，只有命中候选时才借页。
+            Random random = layer._random;
+            for (int x = SmoothMargin; x < layer._settings.Width - SmoothMargin; x++)
+            {
+                layer.SelectEventColumn(x);
+                EventColumn page = default;
+                int next = SmoothMargin;
+                ReadOnlySpan<ulong> column = candidates.AsSpan(x * words, words);
+                for (int word = SmoothMargin / 64; word <= lastWord; word++)
+                for (ulong bits = column[word]; bits != 0; bits &= bits - 1)
+                {
+                    int y = word * 64 + BitOperations.TrailingZeroCount(bits);
+                    if (y < SmoothMargin || y >= end) continue;
+                    while (next < y) { random.Next(2); next++; }
+                    if (y >= page.End) page = new(layer, (x, y));
+                    bool exposed = random.Next(2) == 0 && !page[0, y - 1].HasTile;
+                    if (exposed || page[0, y].Slope is 1 or 2) SecondSweep((x, y, exposed), in page);
+                    next = y + 1;
+                }
+                while (next < end) { random.Next(2); next++; }
             }
 
             layer.PlaceCavityLiquids();
             layer.BindEvents();
 
-            void FirstSweep(int i, int j)
+            [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+            void FirstSweep((int X, int Y) at, in EventColumn page)
             {
+                (int i, int j) = at;
+                ref readonly TileSnapshot center = ref page[0, j];
                 // 削块、补块和递归重帧会原地改写中心格，后续判断不能缓存其值。
-                ref readonly TileSnapshot center = ref layer.Cell(i, j);
                 if (center.TileType is not (48 or 137 or 232 or 191 or 151 or 274))
                 {
-                    if (!layer.Cell(i, j - 1).HasTile && layer.Cell(i - 1, j).TileType != 136 && layer.Cell(i + 1, j).TileType != 136)
+                    if (!page[0, j - 1].HasTile && page[-1, j].TileType != 136 && page[1, j].TileType != 136)
                     {
-                        if (SmoothSolid(i, j) && TileID.Sets.CanBeClearedDuringGeneration[center.TileType])
+                        ref readonly TileSnapshot left = ref page[-1, j];
+                        ref readonly TileSnapshot right = ref page[1, j];
+                        if (center.HasTile && SmoothSolid(center) && TileID.Sets.CanBeClearedDuringGeneration[center.TileType])
                         {
-                            if (!layer.Cell(i - 1, j).HalfBlock && !layer.Cell(i + 1, j).HalfBlock && layer.Cell(i - 1, j).Slope == 0 && layer.Cell(i + 1, j).Slope == 0)
+                            if (!left.HalfBlock && !right.HalfBlock && left.Slope == 0 && right.Slope == 0)
                             {
-                                if (SmoothSolid(i, j + 1))
+                                if (SmoothSolid(page[0, j + 1]))
                                 {
-                                    if (!SmoothSolid(i - 1, j) && !layer.Cell(i - 1, j + 1).HalfBlock && SmoothSolid(i - 1, j + 1) && SmoothSolid(i + 1, j) && !layer.Cell(i + 1, j - 1).HasTile)
+                                    if (!SmoothSolid(left) && !page[-1, j + 1].HalfBlock && SmoothSolid(page[-1, j + 1]) && SmoothSolid(right) && !page[1, j - 1].HasTile)
                                     {
                                         if (layer._random.Next(2) == 0)
                                         {
@@ -112,7 +167,7 @@ public sealed class SmoothWorldPass : ChunkGenPass
                                             ToggleHalf(i, j);
                                         }
                                     }
-                                    else if (!SmoothSolid(i + 1, j) && !layer.Cell(i + 1, j + 1).HalfBlock && SmoothSolid(i + 1, j + 1) && SmoothSolid(i - 1, j) && !layer.Cell(i - 1, j - 1).HasTile)
+                                    else if (!SmoothSolid(right) && !page[1, j + 1].HalfBlock && SmoothSolid(page[1, j + 1]) && SmoothSolid(left) && !page[-1, j - 1].HasTile)
                                     {
                                         if (layer._random.Next(2) == 0)
                                         {
@@ -123,21 +178,21 @@ public sealed class SmoothWorldPass : ChunkGenPass
                                             ToggleHalf(i, j);
                                         }
                                     }
-                                    else if (SmoothSolid(i + 1, j + 1) && SmoothSolid(i - 1, j + 1) && !layer.Cell(i + 1, j).HasTile && !layer.Cell(i - 1, j).HasTile)
+                                    else if (SmoothSolid(page[1, j + 1]) && SmoothSolid(page[-1, j + 1]) && !right.HasTile && !left.HasTile)
                                     {
                                         ToggleHalf(i, j);
                                     }
-                                    if (SmoothSolid(i, j))
+                                    if (SmoothSolid(center))
                                     {
-                                        if (SmoothSolid(i - 1, j) && SmoothSolid(i + 1, j + 2) && !layer.Cell(i + 1, j).HasTile && !layer.Cell(i + 1, j + 1).HasTile && !layer.Cell(i - 1, j - 1).HasTile)
+                                        if (SmoothSolid(left) && SmoothSolid(page[1, j + 2]) && !right.HasTile && !page[1, j + 1].HasTile && !page[-1, j - 1].HasTile)
                                         {
                                             RemoveSmoothTile(i, j);
                                         }
-                                        else if (SmoothSolid(i + 1, j) && SmoothSolid(i - 1, j + 2) && !layer.Cell(i - 1, j).HasTile && !layer.Cell(i - 1, j + 1).HasTile && !layer.Cell(i + 1, j - 1).HasTile)
+                                        else if (SmoothSolid(right) && SmoothSolid(page[-1, j + 2]) && !left.HasTile && !page[-1, j + 1].HasTile && !page[1, j - 1].HasTile)
                                         {
                                             RemoveSmoothTile(i, j);
                                         }
-                                        else if (!layer.Cell(i - 1, j + 1).HasTile && !layer.Cell(i - 1, j).HasTile && SmoothSolid(i + 1, j) && SmoothSolid(i, j + 2))
+                                        else if (!page[-1, j + 1].HasTile && !left.HasTile && SmoothSolid(right) && SmoothSolid(page[0, j + 2]))
                                         {
                                             if (layer._random.Next(5) == 0)
                                             {
@@ -152,7 +207,7 @@ public sealed class SmoothWorldPass : ChunkGenPass
                                                 SetSlope(i, j, 2);
                                             }
                                         }
-                                        else if (!layer.Cell(i + 1, j + 1).HasTile && !layer.Cell(i + 1, j).HasTile && SmoothSolid(i - 1, j) && SmoothSolid(i, j + 2))
+                                        else if (!page[1, j + 1].HasTile && !right.HasTile && SmoothSolid(left) && SmoothSolid(page[0, j + 2]))
                                         {
                                             if (layer._random.Next(5) == 0)
                                             {
@@ -169,18 +224,19 @@ public sealed class SmoothWorldPass : ChunkGenPass
                                         }
                                     }
                                 }
-                                if (SmoothSolid(i, j) && !layer.Cell(i - 1, j).HasTile && !layer.Cell(i + 1, j).HasTile)
+                                if (SmoothSolid(center) && !left.HasTile && !right.HasTile)
                                 {
                                     RemoveSmoothTile(i, j);
                                 }
                             }
                         }
-                        else if (!center.HasTile && layer.Cell(i, j + 1).TileType is not (151 or 274))
+                        else if (!center.HasTile && (left.HasTile || right.HasTile) &&
+                            page[0, j + 1].TileType is not (151 or 274))
                         {
-                            ushort rightType = layer.Cell(i + 1, j).TileType;
-                            if (rightType is not (190 or 48 or 232) && SmoothSolid(i - 1, j + 1) && SmoothSolid(i + 1, j) && !layer.Cell(i - 1, j).HasTile && !layer.Cell(i + 1, j - 1).HasTile)
+                            ushort rightType = right.TileType;
+                            if (rightType is not (190 or 48 or 232) && SmoothSolid(page[-1, j + 1]) && SmoothSolid(right) && !left.HasTile && !page[1, j - 1].HasTile)
                             {
-                                PlaceSmoothTile(i, j, rightType == 495 ? rightType : layer.Cell(i, j + 1).TileType);
+                                PlaceSmoothTile(i, j, rightType == 495 ? rightType : page[0, j + 1].TileType);
                                 if (layer._random.Next(2) == 0)
                                 {
                                     SetSlope(i, j, 2);
@@ -190,10 +246,10 @@ public sealed class SmoothWorldPass : ChunkGenPass
                                     ToggleHalf(i, j);
                                 }
                             }
-                            ushort leftType = layer.Cell(i - 1, j).TileType;
-                            if (leftType is not (190 or 48 or 232) && SmoothSolid(i + 1, j + 1) && SmoothSolid(i - 1, j) && !layer.Cell(i + 1, j).HasTile && !layer.Cell(i - 1, j - 1).HasTile)
+                            ushort leftType = left.TileType;
+                            if (leftType is not (190 or 48 or 232) && SmoothSolid(page[1, j + 1]) && SmoothSolid(left) && !right.HasTile && !page[-1, j - 1].HasTile)
                             {
-                                PlaceSmoothTile(i, j, leftType == 495 ? leftType : layer.Cell(i, j + 1).TileType);
+                                PlaceSmoothTile(i, j, leftType == 495 ? leftType : page[0, j + 1].TileType);
                                 if (layer._random.Next(2) == 0)
                                 {
                                     SetSlope(i, j, 1);
@@ -205,47 +261,48 @@ public sealed class SmoothWorldPass : ChunkGenPass
                             }
                         }
                     }
-                    else if (!layer.Cell(i, j + 1).HasTile && layer._random.Next(2) == 0 && SmoothSolid(i, j) && !layer.Cell(i - 1, j).HalfBlock && !layer.Cell(i + 1, j).HalfBlock && layer.Cell(i - 1, j).Slope == 0 && layer.Cell(i + 1, j).Slope == 0 && SmoothSolid(i, j - 1))
+                    else if (!page[0, j + 1].HasTile && layer._random.Next(2) == 0 && SmoothSolid(center) && !page[-1, j].HalfBlock && !page[1, j].HalfBlock && page[-1, j].Slope == 0 && page[1, j].Slope == 0 && SmoothSolid(page[0, j - 1]))
                     {
-                        if (SmoothSolid(i - 1, j) && !SmoothSolid(i + 1, j) && SmoothSolid(i - 1, j - 1))
+                        if (SmoothSolid(page[-1, j]) && !SmoothSolid(page[1, j]) && SmoothSolid(page[-1, j - 1]))
                         {
                             SetSlope(i, j, 3);
                         }
-                        else if (SmoothSolid(i + 1, j) && !SmoothSolid(i - 1, j) && SmoothSolid(i + 1, j - 1))
+                        else if (SmoothSolid(page[1, j]) && !SmoothSolid(page[-1, j]) && SmoothSolid(page[1, j - 1]))
                         {
                             SetSlope(i, j, 4);
                         }
                     }
-                    if (TileID.Sets.Conversion.Sand[center.TileType])
+                    if (center.HasTile && TileID.Sets.Conversion.Sand[center.TileType])
                     {
                         SmoothSurfaceSand(layer, (i, j), CanShape(i, j));
                     }
                 }
             }
 
-            void SecondSweep(int k, int l)
+            [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+            void SecondSweep((int X, int Y, bool Exposed) at, in EventColumn page)
             {
-                bool exposed = layer._random.Next(2) == 0 && !layer.Cell(k, l - 1).HasTile;
-                ref readonly TileSnapshot center = ref layer.Cell(k, l);
+                (int k, int l, bool exposed) = at;
+                ref readonly TileSnapshot center = ref page[0, l];
                 if (exposed && center.TileType is not (137 or 48 or 232 or 191 or 151 or 274 or 75 or 76) &&
-                    SmoothSolid(k, l) && layer.Cell(k - 1, l).TileType != 137 && layer.Cell(k + 1, l).TileType != 137)
+                    SmoothSolid(center) && page[-1, l].TileType != 137 && page[1, l].TileType != 137)
                 {
-                    bool supported = SmoothSolid(k, l + 1);
-                    if (supported && SmoothSolid(k + 1, l) && !layer.Cell(k - 1, l).HasTile)
+                    bool supported = SmoothSolid(page[0, l + 1]);
+                    if (supported && SmoothSolid(page[1, l]) && !page[-1, l].HasTile)
                     {
                         SetSlope(k, l, 2);
                     }
-                    if (supported && SmoothSolid(k - 1, l) && !layer.Cell(k + 1, l).HasTile)
+                    if (supported && SmoothSolid(page[-1, l]) && !page[1, l].HasTile)
                     {
                         SetSlope(k, l, 1);
                     }
                 }
-                if (center.Slope == 1 && !SmoothSolid(k - 1, l))
+                if (center.Slope == 1 && !SmoothSolid(page[-1, l]))
                 {
                     SetSlope(k, l);
                     ToggleHalf(k, l);
                 }
-                if (center.Slope == 2 && !SmoothSolid(k + 1, l))
+                if (center.Slope == 2 && !SmoothSolid(page[1, l]))
                 {
                     SetSlope(k, l);
                     ToggleHalf(k, l);
@@ -257,7 +314,7 @@ public sealed class SmoothWorldPass : ChunkGenPass
                 ref TileSnapshot tile = ref layer.Cell(x, y);
                 if (!tile.HasTile || !layer.SmoothCanKill(x, y)) return;
                 ushort type = tile.TileType;
-                // KillTile 在专服仍逐粒选择灰尘种类，这些分支与地形共用 genRand。
+                // KillTile在专服仍逐粒选择灰尘种类，这些分支与地形共用genRand。
                 int dustSamples = type switch
                 {
                     2 or 23 or 25 or 37 or 58 or 76 or 109 or 204 or 370 or 385 or 477 or 478 or 492 or 633 or 641 or 661 or 684 => 10,
@@ -280,7 +337,7 @@ public sealed class SmoothWorldPass : ChunkGenPass
                             (layer.BrickEvents ??= new BrickEvents()).Effects.Add(new(new GlobalTilePosition(checked(globalX + dx), y + dy), 0));
                         }
                     }
-                    // 10×10 碎砖弹的湿碰撞底边为格内第 11 像素。发布时窗口液面可能已改变。
+                    // 10×10碎砖弹的湿碰撞底边为格内第11像素。发布时窗口液面可能已改变。
                     TileSnapshot liquid = tile;
                     bool wet = liquid.LiquidAmount > 80;
                     if (liquid.LiquidAmount == 0 && tile.HasTile && tile.Slope != 0)
@@ -326,17 +383,19 @@ public sealed class SmoothWorldPass : ChunkGenPass
 
             void ExtendContour(int x, int y)
             {
+                int first = (y - 2) >> 6, last = (y + 2) >> 6;
+                ulong low = ulong.MaxValue << ((y - 2) & 63);
+                ulong high = ulong.MaxValue >> (63 - ((y + 2) & 63));
+                if (first == last) low &= high;
                 for (int col = x - 2; col <= x + 2; col++)
-                    for (int row = y - 2; row <= y + 2; row++) candidates[col][row / 64] |= 1UL << (row & 63);
+                {
+                    candidates[col * words + first] |= low;
+                    if (first != last) candidates[col * words + last] |= high;
+                }
             }
 
-            bool SmoothSolid(int x, int y)
-            {
-                ref TileSnapshot tile = ref layer.Cell(x, y);
-                bool crackedDungeonBrick = layer._version == ChunkGenerator.RegionalDungeonVersion && layer._crackedType != 0 && tile.TileType == layer._crackedType;
-                return !crackedDungeonBrick && tile.HasTile && !tile.Inactive && !tile.HalfBlock && tile.Slope == 0 &&
-                    SolidGenerationMaterial(tile.TileType) && tile.TileType != 137;
-            }
+            static bool SmoothSolid(in TileSnapshot tile) => tile.HasTile && !tile.Inactive && !tile.HalfBlock && tile.Slope == 0 &&
+                SolidGenerationMaterial(tile.TileType) && tile.TileType != 137;
             // 母本按当前材料和上方支撑判断，不按地牢历史写集拒绝坡面与碎砖反应。
             bool CanShape(int x, int y) =>
                 layer.Cell(x, y).TileType is not (10 or 30 or 48 or 137 or 138 or 190 or 232 or 380 or 387 or 388 or 476 or 484 or 664 or 665)
@@ -361,191 +420,23 @@ public sealed class SmoothWorldPass : ChunkGenPass
         });
     }
 
-    private static ulong[][] CollectSmoothCandidates(PassLayer layer)
+    private static ulong[] CollectSmoothCandidates(PassLayer layer)
     {
-        int width = layer._settings.Width, height = layer._settings.Height;
+        int width = layer.Region.Settings.Width, height = layer.Region.Settings.Height;
         int words = (height + 63) / 64;
-        ulong[][] active = new ulong[width][], unresolved = new ulong[width][];
-        ulong[][] special = new ulong[width][], candidates = new ulong[width][];
-        for (int x = 0; x < width; x++)
-        {
-            int surface = (int)layer._region.Surface[x];
-            active[x] = new ulong[words];
-            unresolved[x] = new ulong[words];
-            special[x] = new ulong[words];
-            candidates[x] = new ulong[words];
-            for (int word = surface / 64; word < words; word++)
-                active[x][word] = word == surface / 64 ? ulong.MaxValue << (surface & 63) : ulong.MaxValue;
-        }
-
-        // 仅这些足迹能改变第 20 项以前的活动位。其余基础材料保持整列的地表阶跃。
-        foreach (IGrouping<ChunkCoord, KeyValuePair<(int X, int Y), TileSnapshot>> group in layer._region._dunes.Value)
-            foreach (KeyValuePair<(int X, int Y), TileSnapshot> edit in group) Mark(edit.Key);
-        foreach (IGrouping<ChunkCoord, (int X, int Y)> group in layer._region.Tunnels.Concat(layer._region.Mountains).Concat(layer._region._grass.Value))
-            foreach ((int x, int y) in group) Mark((x, y));
-        foreach (IGrouping<ChunkCoord, KeyValuePair<(int X, int Y), SurfaceCut>> group in layer._region._surfaceCaves.Value)
-            foreach (KeyValuePair<(int X, int Y), SurfaceCut> edit in group) Mark(edit.Key);
-        PassLayer? webs = layer._region[ChunkGenerator.RegionalWebsVersion];
-        foreach (HoleReplay mask in new[] { layer._region._smallHoles.Value, layer._region._dirtLayerCaves.Value, layer._region._rockLayerCaves.Value })
-        {
-            for (int x = 0; x < width; x++)
-            {
-                if (mask[x] is not byte[] column) continue;
-                int first = column.Length, last = -1;
-                for (int i = 0; i < column.Length; i++)
-                {
-                    if (column[i] == 0) continue;
-                    first = Math.Min(first, i);
-                    last = i;
-                    for (int hit = column[i], y = i * 4; hit != 0; hit >>= 2, y++)
-                        if ((hit & 3) != 0) Mark((x, y));
-                }
-                if (last >= first && webs?.HasCandidates != null)
-                    WebsPass.IntersectCuts(webs, (x, first * 4, last * 4 + 3));
-            }
-        }
-        foreach (WaveSlice slice in layer._region._waveSlices.Value)
-            for (int y = slice.Top; y < slice.End; y++) Mark((slice.X, y));
-        if (layer._settings.DontStarve)
-            foreach (IGrouping<ChunkCoord, WaveEdit> group in layer._region._waveEffects.Value.Tiles)
-                foreach (WaveEdit edit in group) Mark((edit.X, edit.Y));
-        foreach ((ChunkCoord owner, JunglePass.JungleField.Page block) in layer._region.Jungle.Frozen)
-        {
-            int left = checked((int)layer._geometry.GetChunkStartX(owner)), top = layer._geometry.GetChunkStartY(owner);
-            int rows = layer._geometry.Height;
-            // 页内是逐列连续的位图。按列切开跨字片段，直接并入前态掩码。
-            for (int dx = 0; dx < layer._geometry.Width; dx++)
-            {
-                ulong[] target = unresolved[left + dx];
-                int count = Math.Min(rows, height - top);
-                for (int row = 0; row < count; row += 64)
-                {
-                    int index = dx * rows + row, word = index >> 6, shift = index & 63;
-                    ulong bits = block.Written[word] >> shift;
-                    if (shift != 0 && word + 1 < block.Written.Length) bits |= block.Written[word + 1] << (64 - shift);
-                    bits &= ulong.MaxValue >> Math.Max(0, row + 64 - count);
-                    int dest = (top + row) >> 6, offset = top & 63;
-                    target[dest] |= bits << offset;
-                    if (offset != 0 && dest + 1 < target.Length) target[dest + 1] |= bits >> (64 - offset);
-                }
-            }
-        }
-
-        // 第 20 项删除的连通分量少于 20 格，任一成员向左、向右各 19 格内必有空气。
-        // 用可能的空气作上界，只对这种不确定位置查询最终输入，保留完整岩层的跳过能力。
-        // 一个连续窗口同时是右侧列的左邻带和左侧列的右邻带。分组后缀与下一组前缀合并，
-        // 每个窗口只算一次。由左至右先写入左邻条件，再与右邻条件相交；期间不改 unresolved。
-        const int reach = MudCavesToGrassPass.ClumpLimit - 1;
-        const int firstColumn = SmoothMargin - 2;
-        int end = width - firstColumn;
-        // 雪带包含跨区来源和尾部；平滑未解析的两侧边带仍保守保留。
-        ulong[] iceColumns = new ulong[(width + 63) / 64];
-        foreach ((int left, int right) in layer.Region.Snow.Bands)
-            for (int x = left; x < right; x++) iceColumns[x >> 6] |= 1UL << (x & 63);
-        for (int x = 0; x < firstColumn; x++)
-        {
-            iceColumns[x >> 6] |= 1UL << (x & 63);
-            int right = width - 1 - x;
-            iceColumns[right >> 6] |= 1UL << (right & 63);
-        }
-        Span<ulong> suffix = stackalloc ulong[reach];
-        for (int group = firstColumn - reach; group <= end; group += reach)
-        {
-            for (int word = 0; word < words; word++)
-            {
-                ulong tail = 0, head = 0;
-                for (int offset = reach - 1; offset >= 0; offset--)
-                {
-                    int x = Math.Clamp(group + offset, 0, width - 1);
-                    tail |= ~active[x][word] | unresolved[x][word];
-                    suffix[offset] = tail;
-                }
-                for (int offset = 0; offset < reach && group + offset <= end; offset++)
-                {
-                    int left = group + offset - 1, right = group + offset + reach;
-                    ulong air = suffix[offset] | head;
-                    if (right < end) candidates[right][word] = air & active[right][word];
-                    if (left >= firstColumn) candidates[left][word] &= air;
-                    int next = Math.Clamp(right, 0, width - 1);
-                    head |= ~active[next][word] | unresolved[next][word];
-                }
-            }
-        }
-        for (int x = 0; x < width; x++)
-        {
-            for (int word = 0; word < words; word++) unresolved[x][word] |= candidates[x][word];
-            Array.Clear(candidates[x]);
-        }
-        // 平滑只需要绿洲实际改变的地表，不能把整条寻址带（含天空）标记成改格。
-        layer.Region.RequireLayer(ChunkGenerator.RegionalPyramidsVersion).VisitSources?.Invoke((x, y) => { layer.SelectEventColumn(x); layer.Cell(x, y); });
-        layer.Region.RequireLayer(ChunkGenerator.RegionalHivesVersion).VisitSources?.Invoke((x, y) => { layer.SelectEventColumn(x); layer.Cell(x, y); });
-        PassLayer huts = layer.Region.RequireLayer(ChunkGenerator.RegionalJungleChestsVersion);
-        huts.VisitSources?.Invoke((x, y) => { layer.SelectEventColumn(x); layer.Cell(x, y); });
-        PassLayer oasis = layer.Region.RequireLayer(ChunkGenerator.RegionalOasisVersion);
-        oasis.VisitSources?.Invoke((x, y) => { layer.SelectEventColumn(x); layer.Cell(x, y); });
-        // 排水计划只登记可能的落点。此处结构已解析，在既有改格遍历中补回真正的湿格。
-        PassLayer drain = layer.Region.RequireLayer(ChunkGenerator.RegionalRemoveWaterFromSandVersion);
-        List<PassLayer>? pending = drain.LiquidQueue.PendingWetSites;
-        // 浮岛可能完全悬在未读取的空气块内。先解析稀疏起点，未提交的裁片由 VisitCandidates 标记。
-        foreach (StructureOrigin island in layer._region._islands!.ResolveOrigins(layer))
-            Mark((checked((int)island.OriginX), island.OriginY));
-        foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in layer._region._desert!.Changes)
-            foreach ((int i, TileSnapshot tile) in edits) Record(Position(owner, i), tile);
-        foreach (PassLayer prior in layer._region.PublishedLayers)
-        {
-            if (prior._version >= layer._version) break;
-            // 浮岛起点到这里才全部确定。已提交页与待投影裁片必须向同一湿列索引交接实际水源。
-            bool addWet = prior._version == ChunkGenerator.RegionalFloatingIslandsVersion || pending?.Contains(prior) == true;
-            if (addWet)
-            {
-                if (!prior.PendingLiquidBounds.IsEmpty) throw new InvalidOperationException($"Unresolved liquid site {prior._version}.");
-                prior.VisitCandidates(drain.MarkUnderworldLiquid, wetOnly: true);
-            }
-            prior.VisitCandidates((x, y) => Mark((x, y)));
-            foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in prior.Changes)
-            foreach ((int i, TileSnapshot tile) in edits)
-            {
-                (int x, int y) = Position(owner, i);
-                Record((x, y), tile);
-                if (addWet && tile.LiquidAmount != 0) drain.MarkUnderworldLiquid(x, y);
-            }
-            if (prior._version == ChunkGenerator.RegionalCorruptionVersion)
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in prior.Evil.SurfaceChanges)
-                    foreach ((int i, TileSnapshot tile) in edits) Record(Position(owner, i), tile);
-        }
-        drain.LiquidQueue.PendingWetSites = null;
-        drain.LiquidQueue.IceColumns = iceColumns;
-        for (int x = SmoothMargin - 2; x < width - SmoothMargin + 2; x++)
-        {
-            // 未决位从上往下消费。同一页内只借一次列，空列不移动事件带。
-            ReadOnlySpan<TileSnapshot> page = default;
-            int start = 0;
-            for (int word = 0; word < words; word++)
-                for (ulong bits = unresolved[x][word]; bits != 0; bits &= bits - 1)
-                {
-                    int y = word * 64 + BitOperations.TrailingZeroCount(bits);
-                    if (y < SmoothMargin - 2 || y >= height - SmoothMargin + 2) continue;
-                    if (y >= start + page.Length)
-                    {
-                        if (page.IsEmpty) layer.SelectEventColumn(x);
-                        page = layer.ReadStoneColumn(x, y, height - y);
-                        start = y;
-                    }
-                    Record((x, y), page[y - start]);
-                }
-        }
+        (ulong[] active, ulong[] special, ulong[] candidates) = layer.ReadContourInput(SmoothMargin - 2);
         // 先沿列扩展两格，再合并左右各两列。跨字的两位来自相邻字，不能在扩展前裁掉边界外的轮廓。
         int lastRow = height - SmoothMargin - 1;
         int lastWord = lastRow / 64;
         for (int x = SmoothMargin - 2; x < width - SmoothMargin + 2; x++)
         {
-            ulong[] column = active[x];
-            ulong[] edges = special[x];
+            ReadOnlySpan<ulong> column = active.AsSpan(x * words, words);
+            Span<ulong> edges = special.AsSpan(x * words, words);
             for (int word = 0; word < words; word++)
             {
                 ulong current = column[word];
                 ulong above = current << 1 | (word == 0 ? 0UL : column[word - 1] >> 63);
-                edges[word] |= (current ^ above) | (current ^ active[x - 1][word]);
+                edges[word] |= (current ^ above) | (current ^ active[(x - 1) * words + word]);
             }
             for (int word = SmoothMargin / 64; word <= lastWord; word++)
             {
@@ -556,29 +447,10 @@ public sealed class SmoothWorldPass : ChunkGenPass
                 if (word == SmoothMargin / 64) expanded &= ulong.MaxValue << (SmoothMargin & 63);
                 if (word == lastWord) expanded &= ulong.MaxValue >> (63 - (lastRow & 63));
                 if (expanded == 0) continue;
-                for (int col = x - 2; col <= x + 2; col++) candidates[col][word] |= expanded;
+                for (int col = x - 2; col <= x + 2; col++) candidates[col * words + word] |= expanded;
             }
         }
         return candidates;
-
-        void Mark((int X, int Y) at) => unresolved[at.X][at.Y / 64] |= 1UL << (at.Y & 63);
-        (int X, int Y) Position(ChunkCoord owner, int index) =>
-            (checked((int)layer._geometry.GetChunkStartX(owner)) + index / layer._geometry.Height, layer._geometry.GetChunkStartY(owner) + index % layer._geometry.Height);
-        void Record((int X, int Y) at, TileSnapshot tile)
-        {
-            (int x, int y) = at;
-            int word = y / 64;
-            ulong bit = 1UL << (y & 63);
-            // MakeWateryIceThing 检查底层类型，未激活的雪和冰也能作为托层。
-            if (tile.TileType is TileID.SnowBlock or TileID.IceBlock) iceColumns[x >> 6] |= 1UL << (x & 63);
-            unresolved[x][word] &= ~bit;
-            if (tile.HasTile) active[x][word] |= bit;
-            else active[x][word] &= ~bit;
-            bool unusual = tile.HalfBlock || tile.Slope != 0 || tile.TileType == 136 ||
-                tile.HasTile && (tile.Inactive || tile.TileType == 137 || !SolidGenerationMaterial(tile.TileType));
-            if (unusual) special[x][word] |= bit;
-            else special[x][word] &= ~bit;
-        }
     }
 
     private const int SmoothMargin = 20;

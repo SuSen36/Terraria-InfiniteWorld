@@ -3,15 +3,15 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Biomes;
 
 /// <summary>
-/// 1D 气候噪声生成器。
+/// 1D气候噪声生成器。
 ///
-/// 提供三个独立的 1D value noise：
+/// 提供三个独立的1D value noise：
 ///   - Temperature：温度（0=冷，1=热）
 ///   - Humidity：湿度（0=干，1=湿）
 ///   - Continentalness：大陆性（0=海洋，1=内陆）
 ///
 /// 每个噪声有多个八度，支持大尺度平滑变化。
-/// 查询某点的 biome 通过在参数空间中找最近的 biome 参数点。
+/// 查询某点的biome通过在参数空间中找最近的biome参数点。
 /// </summary>
 public sealed class ClimateNoise
 {

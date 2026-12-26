@@ -12,44 +12,44 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// <summary>
 /// 地面的堆叠物（骨堆、石块堆）。对应原版 "Piles"（AddGenPasses）。
 ///
-/// 原版两段抽样，都不是 TileRunner 的团状挖掘，而是"找地面、按地面材质选外观"的物件摆放：
-///   主段：数量 = maxTilesX * 0.06（8400 宽约 504 个）。抽样点 y ∈ [worldSurface, maxTilesY-300)，
-///         必须是空气，向下走到地面；外观 num4 = rand(22)（落在 16..22 再抽一次），
+/// 原版两段抽样，都不是TileRunner的团状挖掘，而是"找地面、按地面材质选外观"的物件摆放：
+///   主段：数量 = maxTilesX * 0.06（8400宽约504个）。抽样点y ∈ [worldSurface, maxTilesY-300)，
+///         必须是空气，向下走到地面；外观num4 = rand(22)（落在16..22再抽一次），
 ///         再按脚下材质改判：
-///           土(0)/石(1)/苔藓石 且 1/5 概率 → 187 LargePiles2、样式 23..28
-///           深度越过 maxTilesY-300 / 地牢墙 / 脚下是 30 木块、19 平台、25 魔石、203 猩红石 → 样式 0..6
-///           雪/冰/薄冰 → 样式 26..31
-///           丛林草(60) → 187、样式 0..5
-///           灰烬(57)/狱石(58) 且 2/3 概率 → 187、样式 6..8
-///           丛林蜥蜴砖 → 187、样式 18..22
-///           蘑菇草(70) → 样式 32..34
-///           沙岩/硬化沙/沙漠化石 → 187、样式 29..34
-///           花岗岩 → 187、样式 35..40；大理石 → 187、样式 41..46
-///           仍是 186 且样式 7..15 时 1/75 概率改判 187、样式 17
-///         放成 186 且样式 ≤ 7 时，再在附近撒 1..4 个 185 SmallPiles（偏移 −10..10、上移 0..4 格）。
-///   深段：数量 = maxTilesX * 0.01（约 84 个），y ∈ [maxTilesY-300, maxTilesY-10)，规则同上但少了材质细分。
+///           土(0)/石(1)/苔藓石 且1/5概率 → 187 LargePiles2、样式23..28
+///           深度越过maxTilesY-300 / 地牢墙 / 脚下是30木块、19平台、25魔石、203猩红石 → 样式0..6
+///           雪/冰/薄冰 → 样式26..31
+///           丛林草(60) → 187、样式0..5
+///           灰烬(57)/狱石(58) 且2/3概率 → 187、样式6..8
+///           丛林蜥蜴砖 → 187、样式18..22
+///           蘑菇草(70) → 样式32..34
+///           沙岩/硬化沙/沙漠化石 → 187、样式29..34
+///           花岗岩 → 187、样式35..40；大理石 → 187、样式41..46
+///           仍是186且样式7..15时1/75概率改判187、样式17
+///         放成186且样式 ≤ 7时，再在附近撒1..4个185 SmallPiles（偏移 −10..10、上移0..4格）。
+///   深段：数量 = maxTilesX * 0.01（约84个），y ∈ [maxTilesY-300, maxTilesY-10)，规则同上但少了材质细分。
 ///
-/// 为什么不用 TileRunnerChunk：这一 Pass 写的 186/187/185 是"物件"（带 style 的贴图），
-/// 用 TileRunner 的椭圆团会把一片地形成片染成堆叠物，和原版"贴着地面放一个"完全不是一回事。
+/// 为什么不用TileRunnerChunk：这一Pass写的186/187/185是"物件"（带style的贴图），
+/// 用TileRunner的椭圆团会把一片地形成片染成堆叠物，和原版"贴着地面放一个"完全不是一回事。
 ///
 /// 无限世界适配：
-///   - 数量与世界宽度成正比（0.06、0.01 每列），折算成每 chunk 团数后按全局 X 分带：
-///     主段每 17 列一个候选（200×0.06≈12 个/chunk），深段每 100 列一个（200×0.01=2 个/chunk）；
+///   - 数量与世界宽度成正比（0.06、0.01每列），折算成每chunk团数后按全局X分带：
+///     主段每17列一个候选（200×0.06≈12个/chunk），深段每100列一个（200×0.01=2个/chunk）；
 ///   - 原版"抽到空点再重试"换成"带内定列 + 向下找地面"，命中不了就放弃这一带；
-///   - 物件是多格贴图，frame 需要 TileObjectData 才能算全；本工程没有物件放置器，
-///     这里按 AltarsPass 的既有做法只写单格 + style 进 FrameY/FrameX，
-///     多格拼接交给运行时 SectionTileFrame 重算；
-///   - 收尾的 Main.tileSolid[...] 开关是全局静态表，不是 chunk 数据，不移植。
+///   - 物件是多格贴图，frame需要TileObjectData才能算全；本工程没有物件放置器，
+///     这里按AltarsPass的既有做法只写单格 + style进FrameY/FrameX，
+///     多格拼接交给运行时SectionTileFrame重算；
+///   - 收尾的Main.tileSolid[...] 开关是全局静态表，不是chunk数据，不移植。
 /// </summary>
 public sealed class PilesPass : ChunkGenPass
 {
-    /// <summary>主段密度 0.06 个/列 → 每 chunk（200 列）12 个 → 带间距 17 列。</summary>
+    /// <summary>主段密度0.06个/列 → 每chunk（200列）12个 → 带间距17列。</summary>
     private const int MainBandSpacing = 17;
 
-    /// <summary>深段密度 0.01 个/列 → 每 chunk 2 个 → 带间距 100 列。</summary>
+    /// <summary>深段密度0.01个/列 → 每chunk 2个 → 带间距100列。</summary>
     private const int DeepBandSpacing = 100;
 
-    /// <summary>原版主段 y 上界：maxTilesY-300；深段也从这里开始，到 maxTilesY-10。</summary>
+    /// <summary>原版主段y上界：maxTilesY-300；深段也从这里开始，到maxTilesY-10。</summary>
     private const int DeepTopSlack = 300;
     private const int DeepBottomSlack = 10;
 
@@ -125,16 +125,15 @@ public sealed class PilesPass : ChunkGenPass
         {
             layer._lateSolid[138] = false;
         }
-        SmoothFrameMaterials materials = SmoothFraming.CreateSmoothFrameMaterials(layer._settings);
+        // 同一层的材料注册表不变，实心状态仍按本次放置期覆盖。
+        SmoothFrameMaterials materials = layer._smoothFrameTables ??= SmoothFraming.CreateSmoothFrameMaterials(layer._settings);
         Array.Copy(layer._lateSolid, materials.Solid, materials.Solid.Length);
-        layer._smoothFrameTables = materials;
         layer.FramingPiles = true;
     }
 
     private static void EndPiles(PassLayer layer)
     {
         layer.FramingPiles = false;
-        layer._smoothFrameTables = null;
         layer._lateSolid[190] = true;
         layer._lateSolid[192] = true;
         layer._lateSolid[196] = true;
@@ -148,6 +147,26 @@ public sealed class PilesPass : ChunkGenPass
     private static void PlacePiles(PassLayer layer, UndergroundDecoration.Candidate? candidate)
     {
         Random random = candidate?.Random ?? layer.Random;
+        int searchEnd = layer._settings.Height - 5;
+        if (candidate is { } site) searchEnd = Math.Min(searchEnd, site.Y + UndergroundDecoration.SearchDepth);
+
+        ushort FindSupport(int x, ref int y)
+        {
+            // 附属小堆与主堆共用搜索下界。即使已到下界，也必须读取下一格的原始类型。
+            ushort type;
+            while (true)
+            {
+                ReadOnlySpan<TileSnapshot> column = layer.ReadStoneColumn(x, y + 1, Math.Max(1, searchEnd - y + 1));
+                int offset = 0;
+                while (offset < column.Length && y + offset < searchEnd && !column[offset].HasTile) offset++;
+                y += offset;
+                if (offset == column.Length) continue;
+                type = column[offset].TileType;
+                break;
+            }
+            return type;
+        }
+
             IReadOnlyList<bool> LateMoss = layer._lateInput.Moss;
             for (int i = 0; i < (candidate.HasValue ? (candidate.Value.Band == 0 ? 1 : 0) : layer._settings.Width * 0.06); i++)
             {
@@ -166,13 +185,7 @@ public sealed class PilesPass : ChunkGenPass
                     if (!layer.Cell(num2, j).HasTile)
                     {
                         int num3 = 186;
-                        ref readonly TileSnapshot support = ref layer.Cell(num2, j + 1);
-                        while (!support.HasTile && j < (candidate.HasValue ? Math.Min(layer._settings.Height - 5, candidate.Value.Y + UndergroundDecoration.SearchDepth) : layer._settings.Height - 5))
-                        {
-                            j++;
-                            support = ref layer.Cell(num2, j + 1);
-                        }
-                        ushort supportType = support.TileType;
+                        ushort supportType = FindSupport(num2, ref j);
                         int num4 = random.Next(22);
                         if (num4 >= 16 && num4 <= 22)
                         {
@@ -280,13 +293,7 @@ public sealed class PilesPass : ChunkGenPass
                     if (!layer.Cell(num8, n).HasTile)
                     {
                         int num9 = 186;
-                        ref readonly TileSnapshot support = ref layer.Cell(num8, n + 1);
-                        while (!support.HasTile && n < (candidate.HasValue ? Math.Min(layer._settings.Height - 5, candidate.Value.Y + UndergroundDecoration.SearchDepth) : layer._settings.Height - 5))
-                        {
-                            n++;
-                            support = ref layer.Cell(num8, n + 1);
-                        }
-                        ushort supportType = support.TileType;
+                        ushort supportType = FindSupport(num8, ref n);
                         int num10 = random.Next(22);
                         if (num10 >= 16 && num10 <= 22)
                         {
@@ -349,13 +356,7 @@ public sealed class PilesPass : ChunkGenPass
                     if (open) num19 = layer.Geometry.Height - 1;
                     if (open || !layer.Cell(num18, num19).HasTile)
                     {
-                        ref readonly TileSnapshot support = ref layer.Cell(num18, num19 + 1);
-                        while (!support.HasTile && num19 < (candidate.HasValue ? Math.Min(layer._settings.Height - 5, candidate.Value.Y + UndergroundDecoration.SearchDepth) : layer._settings.Height - 5))
-                        {
-                            num19++;
-                            support = ref layer.Cell(num18, num19 + 1);
-                        }
-                        ushort supportType = support.TileType;
+                        ushort supportType = FindSupport(num18, ref num19);
                         int num20 = random.Next(7, 13);
                         if (num19 > layer._settings.Height - 300 || layer._settings.StructureRules.IsDungeonWall(layer.Cell(num18, num19).WallType) || supportType == 30 || supportType == 19 || supportType == 25 || supportType == 203 || supportType == 234 || supportType == 112)
                         {
@@ -404,13 +405,7 @@ public sealed class PilesPass : ChunkGenPass
                     if (!origin.HasTile && origin.WallType > 0)
                     {
                         int num25 = 186;
-                        ref readonly TileSnapshot support = ref layer.Cell(num23, num24 + 1);
-                        while (!support.HasTile && num24 < (candidate.HasValue ? Math.Min(layer._settings.Height - 5, candidate.Value.Y + UndergroundDecoration.SearchDepth) : layer._settings.Height - 5))
-                        {
-                            num24++;
-                            support = ref layer.Cell(num23, num24 + 1);
-                        }
-                        ushort supportType = support.TileType;
+                        ushort supportType = FindSupport(num23, ref num24);
                         int num26 = random.Next(7, 13);
                         if (num24 > layer._settings.Height - 300 || layer._settings.StructureRules.IsDungeonWall(layer.Cell(num23, num24).WallType) || supportType == 30 || supportType == 19)
                         {
@@ -494,14 +489,7 @@ public sealed class PilesPass : ChunkGenPass
                     }
                     if (!layer.Cell(num33, num34).HasTile)
                     {
-                        int searchEnd = candidate.HasValue ? Math.Min(layer._settings.Height - 5, candidate.Value.Y + UndergroundDecoration.SearchDepth) : layer._settings.Height - 5;
-                        ref readonly TileSnapshot support = ref layer.Cell(num33, num34 + 1);
-                        while (!support.HasTile && num34 < searchEnd)
-                        {
-                            num34++;
-                            support = ref layer.Cell(num33, num34 + 1);
-                        }
-                        ushort supportType = support.TileType;
+                        ushort supportType = FindSupport(num33, ref num34);
                         int num35 = random.Next(2);
                         int num36 = random.Next(36);
                         if (num36 >= 28 && num36 <= 35)
@@ -608,9 +596,7 @@ public sealed class PilesPass : ChunkGenPass
                                 int num40 = num34 - random.Next(5);
                                 if (!layer.Cell(num39, num40).HasTile)
                                 {
-                                    for (; !layer.Cell(num39, num40 + 1).HasTile && num40 < searchEnd; num40++)
-                                    {
-                                    }
+                                    FindSupport(num39, ref num40);
                                     int x4 = random.Next(12, 36);
                                     PlaceLatePile(layer, num39, num40, x4, 0, 185);
                                 }
@@ -637,13 +623,7 @@ public sealed class PilesPass : ChunkGenPass
                     if (open) num44 = layer.Geometry.Height - 1;
                     if (open || !layer.Cell(num43, num44).HasTile)
                     {
-                        ref readonly TileSnapshot support = ref layer.Cell(num43, num44 + 1);
-                        while (!support.HasTile && num44 < (candidate.HasValue ? Math.Min(layer._settings.Height - 5, candidate.Value.Y + UndergroundDecoration.SearchDepth) : layer._settings.Height - 5))
-                        {
-                            num44++;
-                            support = ref layer.Cell(num43, num44 + 1);
-                        }
-                        ushort supportType = support.TileType;
+                        ushort supportType = FindSupport(num43, ref num44);
                         int num45 = random.Next(2);
                         int num46 = random.Next(11);
                         if (num45 == 1)
@@ -699,13 +679,7 @@ public sealed class PilesPass : ChunkGenPass
                     ref readonly TileSnapshot origin = ref layer.Cell(num49, num50);
                     if (!origin.HasTile && (origin.WallType == 2 || origin.WallType == 40))
                     {
-                        ref readonly TileSnapshot support = ref layer.Cell(num49, num50 + 1);
-                        while (!support.HasTile && num50 < (candidate.HasValue ? Math.Min(layer._settings.Height - 5, candidate.Value.Y + UndergroundDecoration.SearchDepth) : layer._settings.Height - 5))
-                        {
-                            num50++;
-                            support = ref layer.Cell(num49, num50 + 1);
-                        }
-                        ushort supportType = support.TileType;
+                        ushort supportType = FindSupport(num49, ref num50);
                         int num51 = random.Next(2);
                         int num52 = random.Next(11);
                         if (num51 == 1)
@@ -753,8 +727,8 @@ public sealed class PilesPass : ChunkGenPass
     }
 
     /// <summary>
-    /// 一个密度段：按 bandSpacing 铺候选列，每带只放一个堆。
-    /// 两段的参数同源，只有 y 区间与"是否走深段规则"不同。
+    /// 一个密度段：按bandSpacing铺候选列，每带只放一个堆。
+    /// 两段的参数同源，只有y区间与"是否走深段规则"不同。
     /// </summary>
     private static void PlaceBand(
         ChunkGenContext ctx,
@@ -816,7 +790,7 @@ public sealed class PilesPass : ChunkGenPass
             ResolvePile(ctx, band, deepSection, localX, pileY, groundY, out ushort pileType, out int style);
             PlacePile(ctx, localX, ctx.LocalY(pileY), pileType, style);
 
-            // 原版：放成 186 且样式 ≤ 7 时，再在附近撒 1..4 个 185 小堆。
+            // 原版：放成186且样式 ≤ 7时，再在附近撒1..4个185小堆。
             if (pileType == LargePiles && style <= 7)
             {
                 PlaceSmallPiles(ctx, band, localX, pileY);
@@ -826,8 +800,8 @@ public sealed class PilesPass : ChunkGenPass
 
     /// <summary>
     /// 从起点向下找第一块实心地面。原版 `while (!active) j++;` 没有上限（世界底为止），
-    /// 这里给 MaxGroundSearchDepth 上界：超过它还没地面，说明落点在竖井或大洞里，放弃这一带。
-    /// 地面落在 chunk 外时同样放弃：看不到地面就没法选外观。
+    /// 这里给MaxGroundSearchDepth上界：超过它还没地面，说明落点在竖井或大洞里，放弃这一带。
+    /// 地面落在chunk外时同样放弃：看不到地面就没法选外观。
     /// </summary>
     private static int FindGround(ChunkGenContext ctx, int localX, int startY)
     {
@@ -840,7 +814,7 @@ public sealed class PilesPass : ChunkGenPass
             }
 
             TileSnapshot tile = ctx.Chunk[localX, ctx.LocalY(globalY)];
-            // 原版的落地面判据是 active()（任何图格都算地面），不是 SolidTile。
+            // 原版的落地面判据是active()（任何图格都算地面），不是SolidTile。
             if (tile.HasTile)
             {
                 return globalY;
@@ -956,7 +930,7 @@ public sealed class PilesPass : ChunkGenPass
     }
 
     /// <summary>
-    /// 原版 PlaceSmallPile 的 1..4 个伴随小堆：偏移 −10..10 格、上移 0..4 格，
+    /// 原版PlaceSmallPile的1..4个伴随小堆：偏移 −10..10格、上移0..4格，
     /// 落点必须空，再向下贴地。
     /// </summary>
     private static void PlaceSmallPiles(ChunkGenContext ctx, long band, int localX, int pileY)
@@ -994,8 +968,8 @@ public sealed class PilesPass : ChunkGenPass
     }
 
     /// <summary>
-    /// 原版 PlaceTile / PlaceSmallPile：把一个物件格写上。多格物件的 frame 需要 TileObjectData，
-    /// 这里只把 style 写进 frame，其余交给运行时重算（与 AltarsPass 的祭坛占位同一处理）。
+    /// 原版PlaceTile / PlaceSmallPile：把一个物件格写上。多格物件的frame需要TileObjectData，
+    /// 这里只把style写进frame，其余交给运行时重算（与AltarsPass的祭坛占位同一处理）。
     /// </summary>
     private static void PlacePile(ChunkGenContext ctx, int localX, int localY, ushort pileType, int style)
     {

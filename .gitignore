@@ -8,7 +8,11 @@ tools/
 .vscode/
 .workbuddy/
 .trae/
-.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/terraria-addon-pass-parity/
+/.agents/skills/terraria-addon-pass-parity/**/__pycache__/
 .dbg/
 tools/profiler/cpu-sample*
 tools/profiler/session-*/

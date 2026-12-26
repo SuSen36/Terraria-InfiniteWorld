@@ -33,6 +33,7 @@ public interface IRegionalStructureAdapter
     bool IsOre(ushort type);
     bool IsSolidTop(ushort type);
     bool IsPlatform(ushort type);
+    bool IsTable(ushort type);
     bool IsBoulder(ushort type);
     bool DiesInLiquid(TileSnapshot tile);
     bool IsFrameImportant(ushort type);

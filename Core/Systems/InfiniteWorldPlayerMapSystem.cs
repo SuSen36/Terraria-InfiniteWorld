@@ -20,7 +20,7 @@ using ZipFile = Ionic.Zip.ZipFile;
 namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
-/// 为无限世界维护玩家私有的地图存档。Main.Map 仅作为当前活动窗口的有限投影。
+/// 为无限世界维护玩家私有的地图存档。Main.Map仅作为当前活动窗口的有限投影。
 /// </summary>
 public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 {
@@ -73,7 +73,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 	private static void WriteArchiveDetour(WriteArchiveOrig orig, ZipFile zip, bool isCloudSave, string path)
 	{
 		orig(zip, isCloudSave, path);
-		// tML 每次备份都会收集该角色所有世界的地图，.map 本身已压缩。
+		// tML每次备份都会收集该角色所有世界的地图，.map本身已压缩。
 		if (ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorld)
 		{
 			foreach (ZipEntry entry in zip.Entries)
@@ -86,7 +86,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 
 	public override void OnWorldUnload()
 	{
-		// Netplay 在最后一次玩家保存前切回单人模式。只保留本次地图的身份和布局，投影仍在 Save 捕获。
+		// Netplay在最后一次玩家保存前切回单人模式。只保留本次地图的身份和布局，投影仍在Save捕获。
 		lock (_projectionLock)
 		{
 			if (Main.netMode == NetmodeID.MultiplayerClient && CanUseInfiniteMap() && Main.Map is WorldMap map)
@@ -114,8 +114,8 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 	/// <summary>
 	/// 把 <see cref="Main.Map"/> 上的当前窗口投影写回玩家地图存档。
 	///
-	/// 调用契约：只在窗口即将平移、以及 WorldMap.Save 钩子里调用。
-	/// 世界保存路径不调用——那时 Main.Map 可能已被卸载，读它会抛 NRE。
+	/// 调用契约：只在窗口即将平移、以及WorldMap.Save钩子里调用。
+	/// 世界保存路径不调用——那时Main.Map可能已被卸载，读它会抛NRE。
 	/// </summary>
 	internal void CaptureCurrentWindow(ActiveWindow window, bool beforeMove = true)
 	{
@@ -138,7 +138,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 						if (!window.ContainsLocal(left, 0))
 							continue;
 						long globalX = window.ToGlobalX(left);
-						// Main.Map 是有限投影。重生换窗或 section 未到时，零亮度不代表玩家撤销了探索。
+						// Main.Map是有限投影。重生换窗或section未到时，零亮度不代表玩家撤销了探索。
 						for (int top = 0; top < height; top += ChunkHeight)
 						{
 							ChunkCoord coord = _geometry.GetChunkCoord(globalX, top);
@@ -146,7 +146,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 							stored.Materialize().CopyTiles(tiles.Slice(top * ChunkWidth, ChunkArea));
 						}
 
-						// 保持原投影按 X、再按 Y 的类型映射记录顺序。
+						// 保持原投影按X、再按Y的类型映射记录顺序。
 						for (int x = left, right = left + ChunkWidth; x < right; x++)
 						{
 							for (int y = 0, key = x - left; y < height; y++, key += ChunkWidth)
@@ -180,14 +180,14 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 					ArrayPool<MapTileData>.Shared.Return(tileBuffer);
 				}
 			}
-			// 后台人物保存可能落在切换布局与恢复 Main.Map 之间。
+			// 后台人物保存可能落在切换布局与恢复Main.Map之间。
 			_movingProjection = beforeMove;
 		}
 	}
 
 	/// <summary>
 	/// 投影可用性判定：地图未启用、未初始化、或窗口比地图大时都不能读写。
-	/// 所有对 Main.Map 的索引访问必须先过这一关。
+	/// 所有对Main.Map的索引访问必须先过这一关。
 	/// </summary>
 	private bool TryGetMapProjection(ActiveWindow window, out int width, out int height)
 	{
@@ -250,7 +250,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 			bool probeBeforeLayout = !infiniteMap && Main.netMode == NetmodeID.MultiplayerClient && Main.mapEnabled && !string.IsNullOrEmpty(Main.playerPathName);
 			string? mapPath = infiniteMap || probeBeforeLayout ? GetMapPath() : null;
 			bool infiniteSignature = false;
-			// 首次进服时 WorldMap.Load 早于服务端布局。先识别文件，布局到达后再投影。
+			// 首次进服时WorldMap.Load早于服务端布局。先识别文件，布局到达后再投影。
 			if (mapPath != null && (probeBeforeLayout || _deferredMapReadPath == mapPath))
 			{
 				try
@@ -336,7 +336,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 			bool disconnect = IsDisconnectMap(self);
 			if (_deferredMapReadPath is string deferredPath && !string.IsNullOrEmpty(Main.playerPathName) && GetMapPath() == deferredPath)
 			{
-				// Save 可从后台调用，重试加载需要在主线程恢复地图投影。
+				// Save可从后台调用，重试加载需要在主线程恢复地图投影。
 				if (Main.mapEnabled && !_mapReadRetryQueued)
 				{
 					_mapReadRetryQueued = true;
@@ -721,7 +721,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 		WriteHeader(writer, MapPayloadKind);
 		writer.Write(length);
 		writer.Write(compressedLength);
-		// tML 云接口使用单个 byte[] 和 int 长度，本地文件不受此限制。
+		// tML云接口使用单个byte[] 和int长度，本地文件不受此限制。
 		if (stream is MemoryStream cloud)
 		{
 			long size = stream.Position + compressedLength;
@@ -743,8 +743,8 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 
 	private static (int First, MapTypeMapping[] Entries) BuildMapRegistry()
 	{
-		// MapLoader.FinishSetup 将所有模组地图选项连续追加在原版色表之后。基号为零表示没有地图条目。
-		// 探索记录可能早于当前方块，且实际显示的也可能是墙、液体或天空，不能从 Main.tile 反推。
+		// MapLoader.FinishSetup将所有模组地图选项连续追加在原版色表之后。基号为零表示没有地图条目。
+		// 探索记录可能早于当前方块，且实际显示的也可能是墙、液体或天空，不能从Main.tile反推。
 		MapTypeMapping[] entries = new MapTypeMapping[MapHelper.LookupCount()];
 		for (int i = TileID.Count; i < MapHelper.tileLookup.Length; i++)
 		{
@@ -813,7 +813,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 				ushort target = 0;
 				if (baseEntry >= first && baseEntry < entries.Length)
 				{
-					// 与 MapIO 一致：选项已移除时使用本项的默认色，不能越界到下一种方块或墙。
+					// 与MapIO一致：选项已移除时使用本项的默认色，不能越界到下一种方块或墙。
 					int candidate = baseEntry + mapping.Option;
 					target = candidate < entries.Length && entries[candidate].Option == mapping.Option ? (ushort)candidate : baseEntry;
 					_typeMappings.TryAdd(target, entries[target]);

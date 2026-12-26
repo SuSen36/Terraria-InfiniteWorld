@@ -55,7 +55,7 @@ internal static class OceanSandPlan
 
     internal readonly record struct SandColumn(int Thickness, int Skip, bool Pyramid);
 
-    // 原版 Ocean Sand 的一次半海游走。边缘五列才可能跳格，最多八格厚。
+    // 原版Ocean Sand的一次半海游走。边缘五列才可能跳格，最多八格厚。
     internal static SandColumn[] SandProfile(RegionalTileRunner.TrajectoryRandom random, int width)
     {
         SandColumn[] columns = new SandColumn[width];

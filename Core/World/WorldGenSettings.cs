@@ -3,20 +3,15 @@ using TerrariaInfiniteWorld.Core.Chunks;
 namespace TerrariaInfiniteWorld.Core.World;
 
 /// <summary>
-/// 世界生成参数配置。
-///
-/// 集中管理所有世界生成所需参数，替代分散在 ChunkGenerator 构造函数中的参数。
+/// 集中管理所有世界生成所需参数，替代分散在ChunkGenerator构造函数中的参数。
 ///
 /// </summary>
 public sealed class WorldGenSettings
 {
-	/// <summary>世界种子。</summary>
 	public int Seed { get; }
 
-	/// <summary>地表基准 Y。</summary>
 	public double WorldSurface { get; }
 
-	/// <summary>岩层基准 Y。</summary>
 	public double RockLayer { get; }
 
 	public int MaxTilesY { get; }

@@ -55,7 +55,7 @@ internal sealed class ImproveGameCompat : ILoadable
 			mod.Logger.Warn($"ImproveGame globe compatibility disabled: expected {SupportedVersion}, found {other?.Version}.");
 		else if (Instance == null)
 		{
-			// ImproveGame 的静态入口没有 On_ 包装。试投和实际揭示必须经过同一查询。
+			// ImproveGame的静态入口没有On_包装。试投和实际揭示必须经过同一查询。
 			Reveal[] operations = [GlobeRevealer.RevealOnceForAll, GlobeRevealer.RevealMarble, GlobeRevealer.RevealGranite,
 				GlobeRevealer.RevealPlantera, GlobeRevealer.RevealEnchantedSword];
 			foreach (Reveal operation in operations)
@@ -79,8 +79,8 @@ internal sealed class ImproveGameCompat : ILoadable
 
 	public void Unload() => Instance = null;
 
-	// .wld 的活动图格不会再经 ApplyChunk。原版解码循环没有逐格 On 回调，只旁读帧和微光分支，
-	// 等 .twld 恢复同代布局后才把局部点转换为全局坐标。
+	// .wld的活动图格不会再经ApplyChunk。原版解码循环没有逐格On回调，只旁读帧和微光分支，
+	// 等 .twld恢复同代布局后才把局部点转换为全局坐标。
 	private void IndexLoadedObjects(ILContext il)
 	{
 		ILCursor cursor = new(il);
@@ -133,7 +133,7 @@ internal sealed class ImproveGameCompat : ILoadable
 			foreach (Point16 point in candidates)
 			{
 				if (point.X < _start || point.X >= _end || point.Y <= 0 || point.Y >= _window.Height || known?.Contains(point) == true) continue;
-				// 同段内差值以窗口宽度为界，先做整数减法，不把远端全局 X 转成浮点数。
+				// 同段内差值以窗口宽度为界，先做整数减法，不把远端全局X转成浮点数。
 				long dx = _window.ToGlobalX(point.X) - _x;
 				long dy = point.Y - _y;
 				long squared = dx * dx + dy * dy;
@@ -157,7 +157,7 @@ internal sealed class ImproveGameCompat : ILoadable
 			(uint)projectile.owner < Main.maxPlayers && Main.player[projectile.owner] is { active: true } owner &&
 			window.ContainsLocal(owner.Center.ToTileCoordinates().X, owner.Center.ToTileCoordinates().Y))
 		{
-			// 1.8.3 的一次性定位球由原方法负责解锁、广播及通知使用者。
+			// 1.8.3的一次性定位球由原方法负责解锁、广播及通知使用者。
 			if (item is OnceForAllGlobe && PrepareStructure(item, (window, owner)))
 				result = original(projectile, item, onlyJudging);
 			else
@@ -287,7 +287,7 @@ internal sealed class ImproveGameCompat : ILoadable
 
 		Point16 LakeSurface(int x, int top)
 		{
-			// 自然湖的半径约为 28～39 格。沿液面找中心，拒绝干格、零散液滴和跨段拼出的假湖。
+			// 自然湖的半径约为28～39格。沿液面找中心，拒绝干格、零散液滴和跨段拼出的假湖。
 			int left = x, right = x;
 			while (left > start && left > x - 80 && Wet(left - 1, top + 2)) left--;
 			while (right + 1 < end && right < x + 80 && Wet(right + 1, top + 2)) right++;
@@ -302,7 +302,7 @@ internal sealed class ImproveGameCompat : ILoadable
 
 	internal void ImportLegacy(GlobeIndex index, ActiveWindow window)
 	{
-		// 移窗只移动整列。旧档的局部 X 可能已过期，保留列内偏移与 Y，并以真实湖面复核。
+		// 移窗只移动整列。旧档的局部X可能已过期，保留列内偏移与Y，并以真实湖面复核。
 		Point16 hint = StructureDatas.ShimmerPosition;
 		int y = hint.Y + GlobeIndex.AetherOffset;
 		if (hint.X >= 0 && hint.Y > 0 && y + 5 < window.Height)
@@ -384,7 +384,7 @@ internal sealed class ImproveGameCompat : ILoadable
 		SelectSingles(window, Main.dedServ ? null : Main.LocalPlayer);
 	}
 
-	// ImproveGame 对这三种结构各只提供一个点。只在同一连续段内选择最近的实例。
+	// ImproveGame对这三种结构各只提供一个点。只在同一连续段内选择最近的实例。
 	private void SelectSingles(ActiveWindow window, Player? player)
 	{
 		GlobeQuery query = new(window, player);
@@ -395,7 +395,7 @@ internal sealed class ImproveGameCompat : ILoadable
 
 	internal void Update(ActiveWindow window, long revision)
 	{
-		// ImproveGame.NetReceive 会替换列表，客户端只发布同代快照，不采纳未标明布局的局部点。
+		// ImproveGame.NetReceive会替换列表，客户端只发布同代快照，不采纳未标明布局的局部点。
 		if (_projected == window && Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			Unlocks(null) = _receivedUnlocks;
@@ -403,7 +403,7 @@ internal sealed class ImproveGameCompat : ILoadable
 		}
 		else if (_projected == window)
 		{
-			// StructureDatas.PostUpdateWorld 每帧都用 Main.dungeonX 重写入口。
+			// StructureDatas.PostUpdateWorld每帧都用Main.dungeonX重写入口。
 			SelectSingles(window, Main.dedServ ? null : Main.LocalPlayer);
 			if (Main.netMode == NetmodeID.Server && HasChanges(revision)) Send(revision, -1);
 		}

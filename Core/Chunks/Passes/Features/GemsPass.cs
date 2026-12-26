@@ -143,7 +143,7 @@ public sealed class GemsPass : MaterialPass
                 {
                     ulong bits = sand[column + word];
                     if (bits == 0) continue;
-                    // 上下两格都可能是沙才需取实格。第 63 位的支撑在下一字的首位。
+                    // 上下两格都可能是沙才需取实格。第63位的支撑在下一字的首位。
                     ulong below = bits >> 1;
                     if (word + 1 < sandWords) below |= sand[column + word + 1] << 63;
                     ulong protectedSources = sourceFootprint.IsEmpty ? 0 : sourceFootprint[word];
@@ -173,7 +173,7 @@ public sealed class GemsPass : MaterialPass
                             sand[column + (supportY >> 6)] &= ~(1UL << (supportY & 63));
                             continue;
                         }
-                        // 本列从上往下只向 next 增砖。已探明的空段内，下一粒直接落在上一粒之上。
+                        // 本列从上往下只向next增砖。已探明的空段内，下一粒直接落在上一粒之上。
                         if (y > floor)
                         {
                             floor = y;
@@ -234,7 +234,7 @@ public sealed class GemsPass : MaterialPass
         {
             if (x < Left || x >= Right) return;
             x -= Left;
-            // 各来源单独裁剪，不能把两段之间没有材料的 owner 纳入候选。
+            // 各来源单独裁剪，不能把两段之间没有材料的owner纳入候选。
             int top = Math.Max(SandMargin, range.Top);
             int bottom = Math.Min(Height - SandMargin, range.Bottom);
             for (int y = top; y <= bottom; y = (y | 63) + 1)

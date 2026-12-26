@@ -21,7 +21,7 @@ public sealed class OceanCavesPass : ChunkGenPass
     private const int SandHeight = 43, SupportHeight = 50, SupportWidth = 20, SupportJitter = 3;
     private const ushort Cavity = 264;
     private const int EntranceSalt = 0x4F43454E, ShapeSalt = 0x4F435348, SupportSalt = 0x4F435355, FringeSalt = 0x4F434652;
-    // 每步最多前进一格、消耗至少 0.5 预算；洞壳范围也覆盖水柱、支撑及散沙。
+    // 每步最多前进一格、消耗至少0.5预算；洞壳范围也覆盖水柱、支撑及散沙。
     private const int BasinCaveReach = MaxBudget * 2 + MaxRadius * 3;
 
     public OceanCavesPass() : base("Create Ocean Caves", 0.5f,
@@ -61,7 +61,7 @@ public sealed class OceanCavesPass : ChunkGenPass
             for (int side = 0; side < 2; side++)
             {
                 if (basin.HashRange(side, EntranceSalt, 0, settings.Remix ? 2 : 3) != 0 && !settings.Drunk && !settings.Anniversary) continue;
-                // 中心是两个半海的分界；以 center - 1 和 center 为各自的镜像第 0 列。
+                // 中心是两个半海的分界；以center - 1和center为各自的镜像第0列。
                 int offshore = basin.HashRange(side + 2, EntranceSalt, EntranceStart, EntranceEnd);
                 int fromCenter = side == 0 ? -offshore - 1 : offshore;
                 long entrance = center + fromCenter;

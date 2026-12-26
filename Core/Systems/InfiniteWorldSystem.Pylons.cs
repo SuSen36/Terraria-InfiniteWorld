@@ -43,7 +43,7 @@ public sealed partial class InfiniteWorldSystem
 		{
 			InfiniteWorldSystem world = ModContent.GetInstance<InfiniteWorldSystem>();
 			bool? allowed = null;
-			// 返回非空值会跳过 ModPylon 自己的判定，只替换继承原版默认规则的晶塔。
+			// 返回非空值会跳过ModPylon自己的判定，只替换继承原版默认规则的晶塔。
 			if (!UsesRemoteWindowState && world.IsInfiniteWorld &&
 				(destination.ModPylon is not ModPylon modded || !LoaderUtils.HasOverride(modded, p => p.ValidTeleportCheck_AnyDanger)))
 			{
@@ -61,7 +61,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private bool HasPylonDanger(ActiveWindow window, Rectangle tower)
 	{
-		// 原版地图检查 IsTileTypeInInteractionRange：按实体占地与晶塔任一格相交，纵向上界少一格。
+		// 原版地图检查IsTileTypeInInteractionRange：按实体占地与晶塔任一格相交，纵向上界少一格。
 		TileReachCheckSettings reach = TileReachCheckSettings.Pylons;
 		int x = reach.OverrideXReach.Value;
 		int y = reach.OverrideYReach.Value;
@@ -91,7 +91,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private bool? CheckPylonBiome(PylonBiomeOrig orig, TeleportPylonInfo info, SceneMetrics scene)
 	{
-		// 先让所有 GlobalPylon 看到真实位置。只有原版横向判断会误判时才接管默认分支。
+		// 先让所有GlobalPylon看到真实位置。只有原版横向判断会误判时才接管默认分支。
 		bool? result = orig(info, scene);
 		int x = info.PositionInTiles.X;
 		int y = info.PositionInTiles.Y;
@@ -195,7 +195,7 @@ public sealed partial class InfiniteWorldSystem
 			GlobalTilePosition home;
 			if (npc.homeless)
 			{
-				// 仅认出窗投影。刚退房时上一帧的住房真值可能还在，不能覆盖原版 homeless。
+				// 仅认出窗投影。刚退房时上一帧的住房真值可能还在，不能覆盖原版homeless。
 				if (npc.homeTileY != -1 || !npc.TryGetGlobalNPC(out InfiniteWorldTownNpcHome truth) ||
 					!truth.TryGetTruth(out bool homeless, out long homeX, out int homeY) || homeless ||
 					(uint)homeY >= window.Height || window.ContainsGlobal(homeX, homeY)) continue;
@@ -235,7 +235,7 @@ public sealed partial class InfiniteWorldSystem
 		int count = 0;
 		foreach (TwldChunkStore.TownNpcSnapshot npc in residents)
 		{
-			// 与 RestoreNpc 一致：无效住房不会在回窗时恢复为有房状态。
+			// 与RestoreNpc一致：无效住房不会在回窗时恢复为有房状态。
 			if (npc.Homeless || npc.Home.Y <= 0 || npc.Home.Y >= window.Height || npc.Position.Y < 0 || npc.Position.Y >= window.Height) continue;
 			if (ResidentSample(npc) is not { isLikeATownNPC: true } sample) continue;
 			double offset = ((double)npc.OffsetX + sample.width / 2) / EntityTilePixels;

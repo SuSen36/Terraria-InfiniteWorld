@@ -11,7 +11,7 @@ namespace TerrariaInfiniteWorld.Core.Systems;
 
 public sealed partial class InfiniteWorldSystem
 {
-	// 实例始终归 Main.npc 原槽。这里只保留跨布局投影所需的锚点，不克隆 NPC 或重建 ModNPC。
+	// 实例始终归Main.npc原槽。这里只保留跨布局投影所需的锚点，不克隆NPC或重建ModNPC。
 	private readonly record struct NpcAnchor(NPC Entity, ModNPC? Instance, int Slot, int Type, long X, int LocalX, bool MechQueen);
 
 	private sealed class NpcGroup
@@ -31,7 +31,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private void ClearNpcProjections()
 	{
-		// 换世界时 Main.npc 可能已经重建，只清理本系统持有的运行时引用。
+		// 换世界时Main.npc可能已经重建，只清理本系统持有的运行时引用。
 		_suspendedNpcGroups.Clear();
 		ReservedNpcSlots.Clear();
 		_incomingNpcSlots.Clear();
@@ -68,7 +68,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private static int LinkedNpcSlot(NPC npc)
 	{
-		// ai 是无类型浮点数组，只读原版明确用作父槽位的字段，不把计时器和坐标猜成索引。
+		// ai是无类型浮点数组，只读原版明确用作父槽位的字段，不把计时器和坐标猜成索引。
 		int parentType = npc.type switch
 		{
 			NPCID.GolemHead or NPCID.GolemHeadFree or NPCID.GolemFistLeft or NPCID.GolemFistRight => NPCID.Golem,
@@ -90,7 +90,7 @@ public sealed partial class InfiniteWorldSystem
 			NPCID.MoonLordCore => (int)npc.ai[3],
 			_ => npc.realLife
 		};
-		// 新生成的主体第一次 AI 前，原版全局索引还可能是 -1。
+		// 新生成的主体第一次AI前，原版全局索引还可能是 -1。
 		if (parentType >= 0 && ((uint)parent >= Main.maxNPCs || !Main.npc[parent].active || Main.npc[parent].type != parentType))
 			parent = NPC.FindFirstNPC(parentType);
 		if (npc.type is NPCID.EaterofWorldsBody or NPCID.EaterofWorldsTail)
@@ -140,7 +140,7 @@ public sealed partial class InfiniteWorldSystem
 				groups.Add(root, group = new());
 			NPC npc = Main.npc[i];
 			int x = (int)Math.Floor((double)npc.position.X / EntityTilePixels);
-			// 已由 tML 持久化的 NPC 仍走区块路径，避免同一实体同时拥有两个恢复来源。
+			// 已由tML持久化的NPC仍走区块路径，避免同一实体同时拥有两个恢复来源。
 			if (!previous.TryGetLocalSegment(x, out _, out int end) || NPCLoader.SavesAndLoads(npc))
 			{
 				group.Mapped = false;
@@ -241,7 +241,7 @@ public sealed partial class InfiniteWorldSystem
 				valid = false;
 				break;
 			}
-			// 允许同类型模组 Boss 共存，但不能用旧战斗覆盖新战斗的原版单例索引。
+			// 允许同类型模组Boss共存，但不能用旧战斗覆盖新战斗的原版单例索引。
 			if ((npc.type is NPCID.Golem or NPCID.Plantera or NPCID.BrainofCthulhu or NPCID.WallofFlesh or NPCID.Deerclops
 				|| member.MechQueen) && NPC.AnyNPCs(npc.type))
 			{
@@ -280,7 +280,7 @@ public sealed partial class InfiniteWorldSystem
 				continue;
 			}
 
-			// 中途加入的客户端没有原实例，交给接下来的原版 SyncNPC 创建并接收 ExtraAI。
+			// 中途加入的客户端没有原实例，交给接下来的原版SyncNPC创建并接收ExtraAI。
 			_incomingNpcSlots.Add(change.Slot);
 			_npcProjections.Add(change);
 			if (!npc.active && npc.type == change.Type && npc.life > 0 &&
@@ -313,7 +313,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private void SyncProjectedNpcs()
 	{
-		// 原版广播会按距离和 netSkip 过滤普通部件。恢复批次逐连接发送原版包，保留 tML ExtraAI。
+		// 原版广播会按距离和netSkip过滤普通部件。恢复批次逐连接发送原版包，保留tML ExtraAI。
 		Span<bool> restoring = stackalloc bool[Main.maxNPCs];
 		restoring.Clear();
 		foreach (NpcProjection change in _npcProjections)

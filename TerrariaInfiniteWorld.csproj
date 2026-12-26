@@ -12,6 +12,10 @@
 			<HintPath>..\ModAssemblies\ImproveGame_v1.8.3.dll</HintPath>
 			<Private>false</Private>
 		</Reference>
+		<Reference Include="BetterPotions">
+			<HintPath>..\ModAssemblies\BetterPotions_v1.3.2.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
 	</ItemGroup>
 
 </Project>

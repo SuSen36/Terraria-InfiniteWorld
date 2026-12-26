@@ -2,15 +2,20 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Biomes;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.NoiseTerrain;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers.WavyCavesPass;
 using static TerrariaInfiniteWorld.Core.Chunks.Passes.Shared.JungleTileRules;
 using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
@@ -19,8 +24,13 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 internal sealed class JungleBlock(bool trial = false)
 {
     private const int Capacity = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
-    // 试写页在借出前必定先完整复制或解码，普通构造的地形页仍须从空白开始。
-    internal readonly TileSnapshot[] Tiles = trial ? GC.AllocateUninitializedArray<TileSnapshot>(Capacity) : new TileSnapshot[Capacity];
+    // 历史邻页只解码实际触及的段。试写与读取共用同一缓冲，不能在借用期内二次解码覆盖改格。
+    private const int SegmentShift = 9;
+    private const int SegmentSize = 1 << SegmentShift;
+    private const int SegmentCount = (Capacity + SegmentSize - 1) / SegmentSize;
+    private Snapshot _source;
+    private ulong _pending;
+    private readonly TileSnapshot[] _tiles = trial ? GC.AllocateUninitializedArray<TileSnapshot>(Capacity) : new TileSnapshot[Capacity];
     internal readonly BitArray Dirty = new(ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight);
     internal bool IsTrial = trial;
     internal int MaterialsBefore;
@@ -31,54 +41,106 @@ internal sealed class JungleBlock(bool trial = false)
     // 只在连续段首比较完整图格。查找表碰撞仅多存一个条目，不可合并不同的帧、液体或导线。
     internal sealed class Encoder
     {
-        private const int Slots = 1024;
-        private readonly ushort[] _slots = new ushort[Slots];
+        private const int SlotBits = 13;
+        private readonly ushort[] _slots = new ushort[1 << SlotBits];
         private readonly List<TileSnapshot> _palette = new();
-        private readonly List<(ushort End, ushort Entry)> _runs = new();
+        private readonly (ushort End, ushort Entry)[] _runs = new (ushort, ushort)[Capacity];
 
         internal Snapshot Freeze(TileSnapshot[] tiles)
         {
             int size = Unsafe.SizeOf<TileSnapshot>();
-            if (size != Vector256<byte>.Count || tiles.Length > ushort.MaxValue)
+            if (size != Vector256<byte>.Count || tiles.Length > Capacity)
                 throw new InvalidOperationException("Invalid terrain snapshot layout.");
             _palette.Clear();
-            _runs.Clear();
-            int start = 0;
+            int count = 0, start = 0;
             while (start < tiles.Length)
             {
                 ref TileSnapshot tile = ref tiles[start];
                 Vector256<byte> value = Unsafe.As<TileSnapshot, Vector256<byte>>(ref tile);
                 int end = start + 1;
                 while (end < tiles.Length && value == Unsafe.As<TileSnapshot, Vector256<byte>>(ref tiles[end])) end++;
+                // 墙帧、类型及帧坐标常在相同位段变化，错开后再选槽，仍以完整快照判等。
                 Vector128<uint> pair = (value.GetLower() ^ value.GetUpper()).AsUInt32();
-                uint hash = unchecked((pair[0] ^ pair[1] ^ pair[2] ^ pair[3]) * 2654435761U);
-                ref ushort entry = ref _slots[hash >> 22];
+                uint hash = unchecked((pair[0] ^ BitOperations.RotateLeft(pair[1], 7) ^ pair[2] ^ BitOperations.RotateLeft(pair[3], 13)) * 2654435761U);
+                ref ushort entry = ref _slots[hash >> (32 - SlotBits)];
                 if (entry >= _palette.Count || value != Unsafe.As<TileSnapshot, Vector256<byte>>(ref CollectionsMarshal.AsSpan(_palette)[entry]))
                 {
                     entry = (ushort)_palette.Count;
                     _palette.Add(tile);
                 }
-                _runs.Add(((ushort)end, entry));
+                _runs[count++] = ((ushort)end, entry);
                 start = end;
             }
-            return new Snapshot(_palette.ToArray(), _runs.ToArray());
+            return new Snapshot(_palette.ToArray(), _runs.AsSpan(0, count).ToArray());
+        }
+    }
+
+    internal TileSnapshot[] Tiles
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get
+        {
+            if (_pending != 0) Decode(_pending);
+            return _tiles;
         }
     }
 
     internal void Restore(Snapshot source)
     {
-        int start = 0;
-        foreach ((ushort end, ushort entry) in source.Runs)
+        if (source.Runs.Length == 0 || source.Runs[^1].End != Capacity)
+            throw new InvalidOperationException("Incomplete terrain snapshot.");
+        _source = source;
+        _pending = (1UL << SegmentCount) - 1;
+    }
+
+    internal void ResetTrial()
+    {
+        _pending = 0;
+        _source = default;
+        MaterialsBefore = 0;
+        if (Modified.Count != 0)
         {
-            TileSnapshot tile = source.Palette[entry];
-            if (end - start <= 4)
-            {
-                while (start < end) Tiles[start++] = tile;
-            }
-            else Tiles.AsSpan(start, end - start).Fill(tile);
-            start = end;
+            Dirty.SetAll(false);
+            Modified.Clear();
         }
-        if (start != Tiles.Length) throw new InvalidOperationException("Incomplete terrain snapshot.");
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal ref TileSnapshot At(int index)
+    {
+        ulong pending = _pending & (1UL << (index >> SegmentShift));
+        if (pending != 0) Decode(pending);
+        return ref _tiles[index];
+    }
+
+    private void Decode(ulong segments)
+    {
+        for (ulong bits = segments; bits != 0; bits &= bits - 1)
+        {
+            int segment = BitOperations.TrailingZeroCount(bits);
+            int start = segment * SegmentSize, limit = Math.Min(Capacity, start + SegmentSize);
+            (ushort End, ushort Entry)[] runs = _source.Runs;
+            int lo = 0, hi = runs.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (runs[mid].End <= start) lo = mid + 1;
+                else hi = mid;
+            }
+            while (start < limit)
+            {
+                (ushort end, ushort entry) = runs[lo++];
+                int stop = Math.Min(limit, end);
+                TileSnapshot tile = _source.Palette[entry];
+                if (stop - start <= 4)
+                {
+                    while (start < stop) _tiles[start++] = tile;
+                }
+                else _tiles.AsSpan(start, stop - start).Fill(tile);
+                start = stop;
+            }
+        }
+        _pending &= ~segments;
     }
 }
 
@@ -289,6 +351,109 @@ internal abstract class RegionalTileField
         EventFirstSlot = null;
     }
 
+    // 连续岩层无需物化。只在基础足迹或可能被泥团删除的位置回读真实前态。
+    protected (ulong[] Active, ulong[] Unresolved, ulong[] Special) ReadTerrainMask(int firstColumn)
+    {
+        int width = _settings.Width, height = _settings.Height, words = (height + 63) / 64;
+        ulong[] active = new ulong[width * words], unresolved = new ulong[active.Length], scratch = new ulong[active.Length];
+        for (int x = 0; x < width; x++)
+        {
+            int surface = (int)_region.Surface[x];
+            Span<ulong> column = active.AsSpan(x * words, words);
+            if (surface >= height) continue;
+            column[surface >> 6] = ulong.MaxValue << (surface & 63);
+            column[((surface >> 6) + 1)..].Fill(ulong.MaxValue);
+        }
+
+        // 仅这些足迹能改变第20项以前的活动位。其余基础材料保持整列的地表阶跃。
+        foreach (IGrouping<ChunkCoord, KeyValuePair<(int X, int Y), TileSnapshot>> group in _region._dunes.Value)
+            foreach (KeyValuePair<(int X, int Y), TileSnapshot> edit in group) Mark(edit.Key);
+        foreach (IGrouping<ChunkCoord, (int X, int Y)> group in _region.Tunnels.Concat(_region.Mountains).Concat(_region._grass.Value))
+            foreach ((int x, int y) in group) Mark((x, y));
+        foreach (IGrouping<ChunkCoord, KeyValuePair<(int X, int Y), SurfaceCut>> group in _region._surfaceCaves.Value)
+            foreach (KeyValuePair<(int X, int Y), SurfaceCut> edit in group) Mark(edit.Key);
+        PassLayer? webs = _region[ChunkGenerator.RegionalWebsVersion];
+        bool[] seen = webs?.HasCandidates == null ? [] : new bool[_slotCount];
+        foreach (HoleReplay mask in new[] { _region._smallHoles.Value, _region._dirtLayerCaves.Value, _region._rockLayerCaves.Value })
+        {
+            for (int x = 0; x < width; x++)
+            {
+                (int Top, int Bottom)? range = mask.MergeCuts(x, unresolved.AsSpan(x * words, words));
+                if (range is { } cuts && webs?.HasCandidates != null)
+                    WebsPass.IntersectCuts(webs, (x, cuts.Top, cuts.Bottom, seen));
+            }
+        }
+        foreach (WaveSlice slice in _region._waveSlices.Value)
+        {
+            // 波形洞穴是半开列段。直接并入未决位图，避免逐格重复寻址同一个字。
+            Span<ulong> column = unresolved.AsSpan(slice.X * words, words);
+            for (int y = slice.Top; y < slice.End; y = (y | 63) + 1)
+            {
+                int last = Math.Min(y | 63, slice.End - 1);
+                column[y >> 6] |= (ulong.MaxValue << (y & 63)) & (ulong.MaxValue >> (63 - (last & 63)));
+            }
+        }
+        if (_settings.DontStarve)
+            foreach (IGrouping<ChunkCoord, WaveEdit> group in _region._waveEffects.Value.Tiles)
+                foreach (WaveEdit edit in group) Mark((edit.X, edit.Y));
+        foreach ((ChunkCoord owner, JunglePass.JungleField.Page block) in _region.Jungle.Frozen)
+        {
+            int left = checked((int)_geometry.GetChunkStartX(owner)), top = _geometry.GetChunkStartY(owner);
+            int rows = _geometry.Height;
+            // 页内是逐列连续的位图。按列切开跨字片段，直接并入前态掩码。
+            for (int dx = 0; dx < _geometry.Width; dx++)
+            {
+                Span<ulong> target = unresolved.AsSpan((left + dx) * words, words);
+                int count = Math.Min(rows, height - top);
+                for (int row = 0; row < count; row += 64)
+                {
+                    int index = dx * rows + row, word = index >> 6, shift = index & 63;
+                    ulong bits = block.Written[word] >> shift;
+                    if (shift != 0 && word + 1 < block.Written.Length) bits |= block.Written[word + 1] << (64 - shift);
+                    bits &= ulong.MaxValue >> Math.Max(0, row + 64 - count);
+                    int dest = (top + row) >> 6, offset = top & 63;
+                    target[dest] |= bits << offset;
+                    if (offset != 0 && dest + 1 < target.Length) target[dest + 1] |= bits >> (64 - offset);
+                }
+            }
+        }
+
+        // 第20项删除的连通分量少于20格，任一成员向左、向右各19格内必有空气。
+        // 用可能的空气作上界，只对这种不确定位置查询最终输入，保留完整岩层的跳过能力。
+        // 一个连续窗口同时是右侧列的左邻带和左侧列的右邻带。分组后缀与下一组前缀合并，
+        // 每个窗口只算一次。由左至右先写入左邻条件，再与右邻条件相交；期间不改unresolved。
+        const int reach = MudCavesToGrassPass.ClumpLimit - 1;
+        int end = width - firstColumn;
+        Span<ulong> suffix = stackalloc ulong[reach];
+        for (int group = firstColumn - reach; group <= end; group += reach)
+        {
+            for (int word = 0; word < words; word++)
+            {
+                ulong tail = 0, head = 0;
+                for (int offset = reach - 1; offset >= 0; offset--)
+                {
+                    int x = Math.Clamp(group + offset, 0, width - 1);
+                    tail |= ~active[x * words + word] | unresolved[x * words + word];
+                    suffix[offset] = tail;
+                }
+                for (int offset = 0; offset < reach && group + offset <= end; offset++)
+                {
+                    int left = group + offset - 1, right = group + offset + reach;
+                    ulong air = suffix[offset] | head;
+                    if (right < end) scratch[right * words + word] = air & active[right * words + word];
+                    if (left >= firstColumn) scratch[left * words + word] &= air;
+                    int next = Math.Clamp(right, 0, width - 1);
+                    head |= ~active[next * words + word] | unresolved[next * words + word];
+                }
+            }
+        }
+        for (int i = 0; i < unresolved.Length; i++) unresolved[i] |= scratch[i];
+        Array.Clear(scratch);
+        return (active, unresolved, scratch);
+
+        void Mark((int X, int Y) at) => unresolved[at.X * words + (at.Y >> 6)] |= 1UL << (at.Y & 63);
+    }
+
     protected (int Index, TileSnapshot Tile)[]? FinishOwnerEdits(ChunkCoord key)
     {
         long rawSlot = key.X * _rows + key.Y;
@@ -306,7 +471,7 @@ internal abstract class RegionalTileField
         int slot = checked((int)key.X * _rows + key.Y);
         ReadOnlySpan<int> modified = CollectionsMarshal.AsSpan(block.Modified);
         (int, TileSnapshot)[] entries = GC.AllocateUninitializedArray<(int, TileSnapshot)>(modified.Length);
-        // 按原有 owner 和改格顺序同步维护候选，避免发布后再读一遍快照数组。
+        // 按原有owner和改格顺序同步维护候选，避免发布后再读一遍快照数组。
         PassLayer? layer = this as PassLayer;
         byte[]? support = null;
         if (layer == null || layer._version <= ChunkGenerator.RegionalGraniteVersion)
@@ -368,16 +533,10 @@ internal abstract class RegionalTileField
         int buffer = EventFirstSlot is int first && _blocks.Length < _slotCount ? slot - first : BufferSlot(slot);
         JungleBlock block = _blocks[buffer] ??= LoadInput(_geometry.GetChunkCoord(x, y));
         int index = colCell + rowCell;
-        // 邻块只借用前态。试写前隔离，不能污染下一块或同版本的输入。
-        if (write && TargetSlot >= 0 && !block.IsTrial && slot != TargetSlot && !EventFirstSlot.HasValue)
-        {
-            JungleBlock isolated = _region.TrialBlocks.TryPop(out JungleBlock? trial) ? trial : new(trial: true);
-            block.Tiles.CopyTo(isolated.Tiles, 0);
-            if (BorrowedInputs != null) BorrowedInputs[buffer] = block;
-            _blocks[buffer] = block = isolated;
-        }
         if (write)
         {
+            if (TargetSlot >= 0 && !block.IsTrial && slot != TargetSlot && !EventFirstSlot.HasValue)
+                block = IsolateNeighbor(buffer, block);
             _cleanupTouched?.Add((x, y));
             if (!block.Dirty[index])
             {
@@ -385,7 +544,18 @@ internal abstract class RegionalTileField
                 block.Modified.Add(index);
             }
         }
-        return ref block.Tiles[index];
+        return ref block.At(index);
+    }
+
+    // 邻块只借用前态。试写时才复制，避免复制和归还逻辑进入每个读格调用点。
+    private JungleBlock IsolateNeighbor(int buffer, JungleBlock block)
+    {
+        if (!_region.TrialBlocks.TryPop(out JungleBlock? isolated))
+            isolated = new JungleBlock(trial: true);
+        block.Tiles.CopyTo(isolated.Tiles, 0);
+        if (BorrowedInputs != null) BorrowedInputs[buffer] = block;
+        _blocks[buffer] = isolated;
+        return isolated;
     }
 
     protected internal virtual JungleBlock LoadInput(ChunkCoord key)
@@ -446,7 +616,7 @@ internal abstract class RegionalTileField
                     : (Cell(col, row - 1).WallType != 0 ? 1 : 0) | (Cell(col - 1, row).WallType != 0 ? 2 : 0) |
                       (Cell(col + 1, row).WallType != 0 ? 4 : 0) | (Cell(col, row + 1).WallType != 0 ? 8 : 0);
                 int variant = col == x && row == y ? FrameRandom.Next(3) : tile.WallFrameBits & 3;
-                ushort frame = DecorationFraming.DesertWallFrame(mask, col, row, variant);
+                ushort frame = DecorationFraming.DesertWallFrame(mask, mask == 15 && this is PassLayer layer ? layer.PlantGlobalX(col) : col, row, variant);
                 if (tile.WallFrameBits != frame) Cell(col, row, true).WallFrameBits = frame;
             }
         }
@@ -532,7 +702,7 @@ internal abstract class RegionalTileField
         }
         return _mergeEdges = edges;
 
-        // Initialize_TileAndNPCData 的 tileBrick 成员，母本先将这些邻块折成当前砖种再选帧。
+        // Initialize_TileAndNPCData的tileBrick成员，母本先将这些邻块折成当前砖种再选帧。
         static bool Brick(int id) => id is 1 or 2 or 23 or 25 or 30 or (>= 37 and <= 39) or 41 or (>= 43 and <= 47) or
             53 or 54 or 57 or 59 or 60 or 70 or 75 or 76 or 109 or 112 or (>= 116 and <= 122) or 140 or 147 or 148 or
             (>= 150 and <= 164) or (>= 175 and <= 177) or (>= 179 and <= 183) or 188 or 190 or 191 or (>= 193 and <= 195) or
@@ -573,7 +743,7 @@ internal abstract class RegionalTileField
         if (invalid)
         {
             _destroyObject = true;
-            // Check3x2 的拆除循环包含支撑行，每次 KillTile 单独刷新九格。
+            // Check3x2的拆除循环包含支撑行，每次KillTile单独刷新九格。
             for (int col = left; col < left + 3; col++)
                 for (int row = top; row < top + 3; row++)
                 {

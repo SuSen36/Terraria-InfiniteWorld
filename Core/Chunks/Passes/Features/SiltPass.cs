@@ -9,10 +9,10 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// <summary>按候选格墙体筛选两段淤泥轨迹。</summary>
 public sealed class SiltPass : MaterialPass
 {
-    /// <summary>原版第一段密度：每格面积 1e-4 团。</summary>
+    /// <summary>原版第一段密度：每格面积1e-4团。</summary>
     private const double LargeDensity = 0.0001;
 
-    /// <summary>原版第二段密度：每格面积 5e-4 团。</summary>
+    /// <summary>原版第二段密度：每格面积5e-4团。</summary>
     private const double SmallDensity = 0.0005;
 
     public SiltPass()

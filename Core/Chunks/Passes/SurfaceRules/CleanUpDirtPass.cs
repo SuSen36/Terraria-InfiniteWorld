@@ -15,16 +15,16 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 /// <summary>
 /// 清理地表浮空泥土墙 / 凹坑残留墙。对应原版 "Clean Up Dirt" 生成段。
 ///
-/// 原版不是撒团器，而是一条逐列状态机：每列从 y=0 扫到 worldSurface，
+/// 原版不是撒团器，而是一条逐列状态机：每列从y=0扫到worldSurface，
 /// 在「还没撞到第一块实心块」的阶段里，把本列的四种不安全泥土墙抹成空气墙，
-/// 并顺带清左右各 1~3 格的泥土墙（±1 无条件，±2/±3 各 50%）；
-/// 一旦本列出现非沙实心块，阶段结束。之后只有遇到「本列 5 格 + 左右各 2 格全是空气」
+/// 并顺带清左右各1~3格的泥土墙（±1无条件，±2/±3各50%）；
+/// 一旦本列出现非沙实心块，阶段结束。之后只有遇到「本列5格 + 左右各2格全是空气」
 /// 的天窗时才会重新进入清理阶段——天窗判定就是原版避免把洞穴内部的墙当浮空墙清掉的闸门。
 ///
 /// 原版整体跑两趟：先左→右（沙/黑沙/血沙都不算实心块），再右→左（只有普通沙不算）。
 /// 第二趟刻意放宽保护范围，用来补掉第一趟清墙后新露出的邪恶沙漠地表残留墙体，两趟都保留。
 ///
-/// 无限世界：两趟顺序、两趟的沙保护差异、以及 50% 判定都按原版保留。
+/// 无限世界：两趟顺序、两趟的沙保护差异、以及50% 判定都按原版保留。
 /// 两遍在连通候选内保序；相隔足够远的候选不共享随机流。
 /// </summary>
 public sealed class CleanUpDirtPass : ChunkGenPass
@@ -207,7 +207,7 @@ public sealed class CleanUpDirtPass : ChunkGenPass
         for (int x = NeighborReach; x < width - NeighborReach; x++)
         {
             for (int col = x - NeighborReach; col <= x + NeighborReach; col++) nearWall[x] = Math.Min(nearWall[x], nativeWall[col]);
-            // 原始天空一直延伸至首块的上一行；首块自身也以 exposed 状态处理。
+            // 原始天空一直延伸至首块的上一行；首块自身也以exposed状态处理。
             for (int y = nearWall[x]; y < limit && y <= (int)layer._region.Surface[x]; y++) Add(x, y);
         }
 
@@ -253,7 +253,7 @@ public sealed class CleanUpDirtPass : ChunkGenPass
         void Add(int x, int y) => (candidates[x] ??= new HashSet<int>()).Add(y);
         void Opening(int x, int y, bool beforeClumps)
         {
-            // 原生小土团小于 MudCavesToGrassPass.ClumpLimit；同列向下必在此距离内遇到生成前的空气。
+            // 原生小土团小于MudCavesToGrassPass.ClumpLimit；同列向下必在此距离内遇到生成前的空气。
             int from = beforeClumps ? y - MudCavesToGrassPass.ClumpLimit + 2 : y + 1;
             for (int row = Math.Max(nearWall[x], from); row <= y + 1 && row < limit; row++) Add(x, row);
         }

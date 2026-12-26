@@ -19,12 +19,12 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
-/// <summary>NPC 持久化唯一键，用于识别跨 chunk 移动的城镇 NPC。</summary>
+/// <summary>NPC持久化唯一键，用于识别跨chunk移动的城镇NPC。</summary>
 internal readonly record struct NpcPersistenceKey(string Mod, string Name, int NetId, long GlobalTileX, int TileY);
 
 /// <summary>
-/// 原版持久化适配器。在 chunk 加载/卸载时，在原版数据结构（Main.chest、
-/// Main.sign、TileEntity 等）和 chunk 持久化列表之间进行双向同步。
+/// 原版持久化适配器。在chunk加载/卸载时，在原版数据结构（Main.chest、
+/// Main.sign、TileEntity等）和chunk持久化列表之间进行双向同步。
 /// </summary>
 internal static class VanillaPersistenceAdapter
 {
@@ -35,7 +35,7 @@ internal static class VanillaPersistenceAdapter
 	private static readonly FieldInfo? MechanismY = typeof(Wiring).GetField("_mechY", WiringFields);
 	private static readonly FieldInfo? MechanismTime = typeof(Wiring).GetField("_mechTime", WiringFields);
 	internal static readonly Dictionary<GlobalTilePosition, int> SuspendedMechanisms = new();
-	// 只记录有待交给脏块跟踪器的快照归属，不依赖会被复用的 NPC 槽位。
+	// 只记录有待交给脏块跟踪器的快照归属，不依赖会被复用的NPC槽位。
 	internal static readonly HashSet<ChunkCoord> NpcSnapshotOwners = new();
 	private static readonly Dictionary<ushort, string> UnloadedTilePlaceholderFullNames = new();
 	private static HashSet<int>? RoomNeedTileIds;
@@ -108,7 +108,7 @@ internal static class VanillaPersistenceAdapter
 
 	public static void Restore(ChunkData chunk, ActiveWindow window, IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
 	{
-		// 实体 LoadData 可能按坐标查询图格，不能让它看到上一次注册表的数字 ID。
+		// 实体LoadData可能按坐标查询图格，不能让它看到上一次注册表的数字ID。
 		if (chunk.ModTiles.Count != 0) RestoreModTiles(chunk, window);
 		RestoreChests(chunk.Chests, window);
 		RestoreSigns(chunk, window);
@@ -120,7 +120,7 @@ internal static class VanillaPersistenceAdapter
 		RestoreLiquidBuffers(chunk, window);
 	}
 
-	// 分块投影后，还原同一区域内 KillTile 的入队时序。只移动波形产生的队列槽。
+	// 分块投影后，还原同一区域内KillTile的入队时序。只移动波形产生的队列槽。
 	internal sealed class InitialWaveQueueOrder(ActiveWindow window, int regionWidth)
 	{
 		private readonly Dictionary<(int X, int Y), (long Region, int Order)> _positions = new();
@@ -176,7 +176,7 @@ internal static class VanillaPersistenceAdapter
 
 	private static void RemapMechanisms(ActiveWindow previous, ActiveWindow next)
 	{
-		// Wiring.Initialize 会重建数组。原版没有公开枚举或移除倒计时的接口。
+		// Wiring.Initialize会重建数组。原版没有公开枚举或移除倒计时的接口。
 		if (MechanismCount?.GetValue(null) is not int count || MechanismX?.GetValue(null) is not int[] xs ||
 			MechanismY?.GetValue(null) is not int[] ys || MechanismTime?.GetValue(null) is not int[] times ||
 			(uint)count >= xs.Length || xs.Length != ys.Length || xs.Length != times.Length)
@@ -199,7 +199,7 @@ internal static class VanillaPersistenceAdapter
 		}
 		MechanismCount.SetValue(null, retained);
 
-		// 原版给 UpdateMech 的移位留一个尾槽。满队列暂缓恢复，避免覆盖其他段的定时器。
+		// 原版给UpdateMech的移位留一个尾槽。满队列暂缓恢复，避免覆盖其他段的定时器。
 		foreach ((GlobalTilePosition position, int ticks) in SuspendedMechanisms)
 		{
 			if (retained >= xs.Length - 1)
@@ -287,7 +287,7 @@ internal static class VanillaPersistenceAdapter
 			}
 		}
 
-		// 先移除离开列的队列槽，再随 TileData 搬运保留列的 CheckingLiquid 标志。
+		// 先移除离开列的队列槽，再随TileData搬运保留列的CheckingLiquid标志。
 		for (int i = Liquid.numLiquid - 1; i >= 0; i--)
 		{
 			Liquid liquid = Main.liquid[i];
@@ -484,7 +484,7 @@ internal static class VanillaPersistenceAdapter
 
 	private static void CaptureModTiles(ChunkData chunk, ActiveWindow window)
 	{
-		// 图格已由 Capture 写入快照。只在旧前缀中查占位身份，追加完成后一次移除前缀。
+		// 图格已由Capture写入快照。只在旧前缀中查占位身份，追加完成后一次移除前缀。
 		int previousCount = chunk.ModTiles.Count;
 		int cursor = 0;
 		long left = chunk.Coord.X * chunk.Width;
@@ -833,7 +833,7 @@ internal static class VanillaPersistenceAdapter
 	{
 		bool isTile = block is ModTile;
 		TagCompound entry;
-		// 与 TileIO 一样，只有占位层沿用原身份；颜色和帧始终来自当前图格。快照可能与存储缓存共享。
+		// 与TileIO一样，只有占位层沿用原身份；颜色和帧始终来自当前图格。快照可能与存储缓存共享。
 		if (block is UnloadedTile or UnloadedWall && previous != null && previous.TryGet(isTile ? "tile" : "wall", out TagCompound saved))
 			entry = (TagCompound)saved.Clone();
 		else
@@ -1087,7 +1087,7 @@ internal static class VanillaPersistenceAdapter
 
 	internal static void RestoreInitialChests(Dictionary<(long, int), StoredChest> owners, RegionalTerrain region, ActiveWindow window)
 	{
-		// 初窗先按 owner 投影过早期箱子。用母本插槽次序发布最终内容，保留外部注册的槽位。
+		// 初窗先按owner投影过早期箱子。用母本插槽次序发布最终内容，保留外部注册的槽位。
 		for (int i = 0; i < Main.chest.Length; i++)
 		{
 			Chest chest = Main.chest[i];
@@ -1250,7 +1250,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	// RLE 解码和活动窗口投影必须使用同一份按名称解析的当前注册表。
+	// RLE解码和活动窗口投影必须使用同一份按名称解析的当前注册表。
 	internal static ushort ResolveBlock(TagCompound entry, bool isTile)
 	{
 		ushort type;
@@ -1330,7 +1330,7 @@ internal static class VanillaPersistenceAdapter
 			}
 			if (type == MissingModSentinel)
 			{
-				// 与 TileIO.LoadEntries 一致，优先采用存档指定的占位类型。哨兵只存在于身份表。
+				// 与TileIO.LoadEntries一致，优先采用存档指定的占位类型。哨兵只存在于身份表。
 				string name = entry.GetString("unloadedType");
 				if (!_placeholders.TryGetValue(name, out type))
 				{
@@ -1364,7 +1364,7 @@ internal static class VanillaPersistenceAdapter
 		for (; index < liquids.Count && Liquid.numLiquid < Main.liquid.Length; index++)
 		{
 			StoredLiquid storedLiquid = liquids[index];
-			// 按原槽位压紧已处理段，避免误删 start 之前或尚未入队的同值记录。
+			// 按原槽位压紧已处理段，避免误删start之前或尚未入队的同值记录。
 			if (removed > 0) liquids[index - removed] = storedLiquid;
 			if (!window.ContainsGlobal(storedLiquid.GlobalX, storedLiquid.Y))
 			{
@@ -1453,7 +1453,7 @@ internal static class VanillaPersistenceAdapter
 		}
 		else
 		{
-			// 占位实体把原模组身份保存在 data 中。旧存档可能经过多次缺模组读写。
+			// 占位实体把原模组身份保存在data中。旧存档可能经过多次缺模组读写。
 			ModTileEntity found;
 			while (ModContent.TryFind(tag.GetString("mod"), tag.GetString("name"), out found)
 				&& found is UnloadedTileEntity && tag.ContainsKey("data"))

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 生成阶段工具类，维护 parent 依赖链并提供阶段枚举工具方法。
+/// 生成阶段工具类，维护parent依赖链并提供阶段枚举工具方法。
 ///
 /// 阶段依赖链：
 ///   Uninitialized (parent=self)
@@ -22,7 +22,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 /// </summary>
 public static class ChunkGenerationStages
 {
-	/// <summary>获取阶段的父阶段。Uninitialized 的 parent 是自身。</summary>
+	/// <summary>获取阶段的父阶段。Uninitialized的parent是自身。</summary>
 	public static ChunkGenerationStage GetParent(ChunkGenerationStage stage)
 	{
 		return stage switch
@@ -79,7 +79,7 @@ public static class ChunkGenerationStages
 		}
 	}
 
-	/// <summary>将 PassCategory 映射到对应的 ChunkGenerationStage。</summary>
+	/// <summary>将PassCategory映射到对应的ChunkGenerationStage。</summary>
 	public static ChunkGenerationStage CategoryToStage(PassCategory category)
 	{
 		return category switch

@@ -5,12 +5,12 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 
 /// <summary>
 /// 宝箱放置的公共实现。原版各处都用 `PlaceChest(x, y, forcedStyle)`：
-/// 箱子是 2x2 多格物件，tile 21（Containers），frame 布局为
+/// 箱子是2x2多格物件，tile 21（Containers），frame布局为
 /// `FrameX = style*36 + dx*18`、`FrameY = dy*18`。
 ///
-/// 这里的区别是：不写箱内物品（原版由 AddBuriedChest 在放置时就填战利品，
-/// 区块版留给后续战利品阶段），并且要求 2x2 区域与下方托底都在本 chunk 内，
-/// 避免跨 chunk 写出半截箱子。
+/// 这里的区别是：不写箱内物品（原版由AddBuriedChest在放置时就填战利品，
+/// 区块版留给后续战利品阶段），并且要求2x2区域与下方托底都在本chunk内，
+/// 避免跨chunk写出半截箱子。
 /// </summary>
 public static class ChestPlacementChunk
 {
@@ -51,7 +51,7 @@ public static class ChestPlacementChunk
     }
 
     /// <summary>
-    /// 写 2x2 箱子。调用前应先用 <see cref="CanPlace"/> 确认空间。
+    /// 写2x2箱子。调用前应先用 <see cref="CanPlace"/> 确认空间。
     /// </summary>
     public static void Place(ChunkGenContext ctx, int localX, int localY, int style)
     {
@@ -81,7 +81,7 @@ public static class ChestPlacementChunk
 
     /// <summary>
     /// 在 [searchTop, searchBottom] 内自上而下找第一处可放置的位置。
-    /// 返回局部 Y；找不到返回 int.MinValue。
+    /// 返回局部Y；找不到返回int.MinValue。
     /// </summary>
     public static int FindSlot(ChunkGenContext ctx, int localX, int searchTop, int searchBottom)
     {

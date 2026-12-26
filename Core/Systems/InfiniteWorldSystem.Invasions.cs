@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using Terraria;
 using Terraria.ID;
+using Terraria.GameContent.ItemDropRules;
 using Terraria.ModLoader;
 using TerrariaInfiniteWorld.Core.World;
 
@@ -11,7 +12,9 @@ namespace TerrariaInfiniteWorld.Core.Systems;
 
 public sealed partial class InfiniteWorldSystem
 {
-	// NPC.SpawnNPC 使用玩家左端的像素坐标和严格小于3000的判定。
+	private delegate bool PirateMapCanDropOrig(Conditions.PirateMap condition, DropAttemptInfo info);
+	private delegate bool PirateMapCanDropHook(PirateMapCanDropOrig orig, Conditions.PirateMap condition, DropAttemptInfo info);
+	// NPC.SpawnNPC使用玩家左端的像素坐标和严格小于3000的判定。
 	private const int BattleRadiusPixels = 3000;
 	private const int BattleSpacingTiles = 3 * ChunkGeometry.DefaultWidth;
 	private readonly List<Invasion> _invasions = new();
@@ -225,6 +228,23 @@ public sealed partial class InfiniteWorldSystem
 				ProjectInvasion(previous);
 			}
 		}
+	}
+
+	private void RegisterPirateMapDropHook()
+	{
+		Func<DropAttemptInfo, bool> canDrop = new Conditions.PirateMap().CanDrop;
+		MonoModHooks.Add(canDrop.Method, new PirateMapCanDropHook(PirateMapCanDrop));
+	}
+
+	private bool PirateMapCanDrop(PirateMapCanDropOrig orig, Conditions.PirateMap condition, DropAttemptInfo info)
+	{
+		if (!IsInfiniteWorld)
+			return orig(condition, info);
+
+		NPC npc = info.npc;
+		return !info.IsInSimulation && npc.value > 0f && Main.hardMode &&
+			(double)(npc.position.Y / EntityTilePixels) < Main.worldSurface + 10.0 &&
+			IsCoastColumn((int)Math.Floor(npc.Center.X / EntityTilePixels));
 	}
 
 	private void UseInvasionItem(On_Player.orig_ItemCheck_UseEventItems orig, Player player, Item item)

@@ -173,7 +173,7 @@ internal static class MaterialFraming
         bool mergeBricks = Brick(material) || material == TileID.BreakableIce;
         bool snow = mergeBricks && TileID.Sets.Snow[material];
         bool ice = mergeBricks && TileID.Sets.Ices[material];
-        // 中心格已由 Frame 物化。只有跨块的邻域需要逐格走 Cell，保持首次读块顺序。
+        // 中心格已由Frame物化。只有跨块的邻域需要逐格走Cell，保持首次读块顺序。
         (int colSlot, int colCell) = input._columnIndex[x];
         (int rowSlot, int rowCell) = input._rowIndex[y];
         int stride = input._geometry.Height;
@@ -202,7 +202,7 @@ internal static class MaterialFraming
         }
         bool hasOtherMaterial = false;
         Span<int> n = stackalloc int[8];
-        // 部分命中时从首个不匹配的邻格继续，跨块仍逐个调用 Cell。
+        // 部分命中时从首个不匹配的邻格继续，跨块仍逐个调用Cell。
         if (same > 0 && same < n.Length) n[..same].Fill(material);
         for (int i = same; i < n.Length; i++)
         {
@@ -352,7 +352,7 @@ internal static class MaterialFraming
             }
         }
         const int LargeFrameRowOffset = 90;
-        // 坐标变体只选择图集帧，保留 reset 抽样写入的 TileFrameNumber。
+        // 坐标变体只选择图集帧，保留reset抽样写入的TileFrameNumber。
         bool marbleBlock = caveHouseMarble && material == TileID.MarbleBlock;
         int variant = marbleBlock ? CaveHouseMarbleFrameVariants[y % 4, x % 3] : tile.TileFrameNumber;
         bool fourthMarbleFrame = marbleBlock && variant == 3;
@@ -414,7 +414,7 @@ internal static class MaterialFraming
         }
     }
 
-    // 对应 WorldGen.TileFrame 的草边、材料过渡和普通自动拼接图集，保留母本优先级。
+    // 对应WorldGen.TileFrame的草边、材料过渡和普通自动拼接图集，保留母本优先级。
     internal static (int X, int Y, Edge Merge) SelectFrame(ReadOnlySpan<int> neighbors, int material, int variant, bool odd, int? grassSubstrate = null)
     {
         int up = neighbors[0], down = neighbors[1], left = neighbors[2], right = neighbors[3];

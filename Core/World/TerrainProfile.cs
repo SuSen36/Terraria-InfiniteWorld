@@ -58,7 +58,7 @@ public sealed class TerrainProfile
 	}
 
 	private const int RegionCapacity = 8;
-	// 未绑定活动窗口的独立生成器仍按 LRU。区宽至少一整列区块，实际区号不会取到 long.MinValue。
+	// 未绑定活动窗口的独立生成器仍按LRU。区宽至少一整列区块，实际区号不会取到long.MinValue。
 	internal long CacheCenterRegion = long.MinValue;
 	private readonly Dictionary<long, RegionalTerrain> _regions = new();
 	private readonly LinkedList<long> _recentRegions = new();
@@ -185,7 +185,7 @@ public sealed class TerrainProfile
 		return (surface, rock);
 	}
 
-	// 海心两侧共用母本 Plateau 的一次游走。地表采样不读已生成的区块或海洋 Pass。
+	// 海心两侧共用母本Plateau的一次游走。地表采样不读已生成的区块或海洋Pass。
 	private (long Center, double[]? Shelf) CoastAt(long globalX)
 	{
 		long key = ChunkGeometry.FloorDiv(globalX, BiomeStream.RegionWidth);
@@ -313,7 +313,7 @@ public sealed class TerrainProfile
 
 	public int GetRockLayerYInt(long globalX) => Regions != null ? (int)Math.Ceiling(GetColumnState(globalX).Rock) : (int)Math.Round(GetColumnState(globalX).Rock);
 
-	/// <summary>获取 globalX 处的完整地形状态（surface + rock）。</summary>
+	/// <summary>获取globalX处的完整地形状态（surface + rock）。</summary>
 	public GenerationPassShared.TerrainState GetColumnState(long globalX)
 	{
 		GenerationPassShared.TerrainState state;

@@ -1,5 +1,5 @@
 displayName = Infinite World
 author = SuSen36
 version = 0.2.1
-weakReferences = MagicStorage, ImproveGame
-buildIgnore = tools/*, docs/*, *.md, *.user, LICENSE, Properties/launchSettings.json
+weakReferences = MagicStorage, ImproveGame, BetterPotions
+buildIgnore = tools/*, docs/*, *.md, *.user, LICENSE, Properties/launchSettings.json,.agents/*, 

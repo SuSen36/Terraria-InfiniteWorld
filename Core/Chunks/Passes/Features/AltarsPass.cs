@@ -29,6 +29,7 @@ public sealed class AltarsPass : ChunkGenPass
             RegionalTerrain region = input.Region;
             TerrainRegionSettings settings = region.Settings;
             int width = settings.Width, height = settings.Height;
+            bool drunkMirror = !settings.BothEvils && settings.Drunk;
             Point shimmer = region.RequireLayer(ChunkGenerator.RegionalShimmerVersion).ShimmerCenter ?? Point.Empty;
             double density = height * 3.3e-6 * (settings.Remix ? 3 : 1);
             // 祭坛只占抽样行及其上一行。只用地表下界，岩层统计值可能因最小层间距被上调。
@@ -42,10 +43,11 @@ public sealed class AltarsPass : ChunkGenPass
                     for (int attempt = 0; attempt < attempts; attempt++)
                     {
                         int x, y;
+                        long globalX;
                         {
                             x = candidate.X + random.Next(-JungleChestPlacement.CandidateReach, JungleChestPlacement.CandidateReach + 1);
                             if (x < 5 || x >= width - 5) continue;
-                            long globalX = input.PlantGlobalX(x);
+                            globalX = input.PlantGlobalX(x);
                             if (globalX > width * 0.45 && globalX < width * 0.55) continue;
                             int columnSurface = (int)region.Surface[x], columnRock = (int)region.Rock[x];
                             int top = settings.Remix ? 100 : (2 * columnSurface + columnRock) / 3;
@@ -62,7 +64,7 @@ public sealed class AltarsPass : ChunkGenPass
                             for (int col = x - 3; col <= x + 3 && !nearby; col++)
                             for (int row = y - 3; row <= y + 3 && !nearby; row++)
                                 nearby = input.Cell(col, row) is { HasTile: true, TileType: TileID.DemonAltar };
-                            bool crimson = settings.Drunk || settings.BothEvils ? settings.CrimsonLeft == ((input.PlantGlobalX(x)) < width / 2) : settings.Crimson;
+                            bool crimson = drunkMirror ? settings.CrimsonLeft == (globalX < width / 2) : settings.IsCrimsonAt(globalX);
                             if (!nearby) Place(input, (x, y, crimson ? 1 : 0));
                         }
                         if (anchor.TileType == TileID.DemonAltar) break;

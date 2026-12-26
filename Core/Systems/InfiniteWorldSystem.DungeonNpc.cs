@@ -27,7 +27,7 @@ public sealed partial class InfiniteWorldSystem
 			{
 				GlobalTilePosition entrance = _visibleDungeonEntrances[index];
 				point = new Point(window.ToLocalX(entrance.X), entrance.Y);
-				// 原版同步 NPCHome 时会读取全局家坐标。
+				// 原版同步NPCHome时会读取全局家坐标。
 				if (npc.TryGetGlobalNPC(out InfiniteWorldTownNpcHome home))
 					home.SetTruth(false, entrance.X, entrance.Y);
 			}
@@ -57,7 +57,7 @@ public sealed partial class InfiniteWorldSystem
 			if (positionMapped && entranceX >= start && entranceX < end && ChunkGeometry.FloorDiv(entrance.X, Main.maxTilesX) == region)
 				positionIndex = i;
 		}
-		// 旧 AI 可能把另一个区的老人错误地登记到默认入口。
+		// 旧AI可能把另一个区的老人错误地登记到默认入口。
 		return positionIndex >= 0 ? (positionIndex, true) : (homeIndex, false);
 	}
 
@@ -147,7 +147,7 @@ public sealed partial class InfiniteWorldSystem
 
 	private void MarkDungeonOldManPositionDirty(NPC npc)
 	{
-		// 持久化按 NPC 左上角归属区块，迁移还要清理原区块内的旧记录。
+		// 持久化按NPC左上角归属区块，迁移还要清理原区块内的旧记录。
 		int tileX = (int)(npc.position.X / 16f);
 		int tileY = (int)(npc.position.Y / 16f);
 		if (_window is ActiveWindow window && window.ContainsLocal(tileX, tileY))
@@ -170,7 +170,7 @@ public sealed partial class InfiniteWorldSystem
 			home.SetTruth(false, entrance.X, entrance.Y);
 			if (Main.netMode == NetmodeID.Server)
 			{
-				// SyncNPC 不传家坐标。布局发给客户端后再发送全局 home。
+				// SyncNPC不传家坐标。布局发给客户端后再发送全局home。
 				Main.QueueMainThreadAction(() =>
 				{
 					if (Main.netMode == NetmodeID.Server && npc.active && npc.type == NPCID.OldMan && Main.npc[slot] == npc &&

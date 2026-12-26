@@ -183,7 +183,7 @@ public sealed class FullDesertPass : BiomePass
                         {
                             surface = surfaceLimit;
                             // 草地补格要求同列上方已有泥土，之后丛林和泥草只改材质或清块。
-                            // 选址只查 HasTile，跳过空段无需装入整块泥草前态。验材仍读实际图格。
+                            // 选址只查HasTile，跳过空段无需装入整块泥草前态。验材仍读实际图格。
                             int first = surfaceReader == null ? SurfaceScanTop : Math.Max(SurfaceScanTop, surfaceReader.FirstPossibleRow(x, surfaceLimit));
                             (int colSlot, int colCell) = field._columnIndex[x];
                             for (int y = first; y < surfaceLimit && surface == surfaceLimit;)
@@ -231,7 +231,7 @@ public sealed class FullDesertPass : BiomePass
                             }
                             surface = Math.Max(surface, clear);
                         }
-                        // 清空区间在 clear 前结束，铺沙从 top 开始。墙帧不改变相邻列的 HasTile。
+                        // 清空区间在clear前结束，铺沙从top开始。墙帧不改变相邻列的HasTile。
                         surface = Math.Clamp(Math.Min(surface, top), SurfaceScanTop, surfaceLimit);
                         int centerMask = -1;
                         for (int y = sand.Bottom - 1; y >= top; y--)
@@ -306,7 +306,7 @@ public sealed class FullDesertPass : BiomePass
         void SetEntranceTile(int x, int y, ushort type)
         {
             ref TileSnapshot tile = ref field.Cell(x, y, true);
-            // Actions.SetTile 保留导线、制动器及随机帧号，只重置帧坐标。
+            // Actions.SetTile保留导线、制动器及随机帧号，只重置帧坐标。
             tile.HasTile = true;
             tile.TileType = type;
             tile.WallType = 0;
@@ -652,7 +652,7 @@ public sealed class FullDesertPass : BiomePass
                 nearestYSquared[offset++] = nearest;
             }
         }
-        // 首点两轴均在 ClusterReach 内。下界向下取整，按原加法次序累加上界，不能改为点数乘倒数。
+        // 首点两轴均在ClusterReach内。下界向下取整，按原加法次序累加上界，不能改为点数乘倒数。
         const int DistanceCount = (int)(2 * ClusterReach * ClusterReach) + 1;
         double[] upperBounds = new double[(maxPoints + 1) * DistanceCount];
         for (int distance = 0; distance < DistanceCount; distance++)
@@ -679,7 +679,7 @@ public sealed class FullDesertPass : BiomePass
             double gx = horizontal * clusterColumns;
             double nx = horizontal * 2 - 1;
             double nxSquared = nx * nx;
-            // gx 单调递增。用原式计算列带两端，按簇序筛选，逐列仍用原距离判定。
+            // gx单调递增。用原式计算列带两端，按簇序筛选，逐列仍用原距离判定。
             if (x == nextBand)
             {
                 nextBand = Math.Min(x + BandWidth, area.Right);

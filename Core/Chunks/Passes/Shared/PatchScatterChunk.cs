@@ -3,19 +3,19 @@ using System;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 
 /// <summary>
-/// 把「全图撒 N 个 TileRunner」改写成「按全局 X 分带、每带固定若干团」的撒点器。
+/// 把「全图撒N个TileRunner」改写成「按全局X分带、每带固定若干团」的撒点器。
 ///
-/// 原版很多 pass 形如 <c>for (i &lt; area * density) TileRunner(rand(x), rand(y), ...)</c>，
-/// 数量与整张地图面积成正比。无限世界没有整图面积，因此折算成**每 chunk 期望团数**，
-/// 再按全局 X 分带布置：每个带由 <c>band</c> 唯一确定，任何 chunk 都能独立重放附近的带，
-/// 从而保证跨 chunk 一致、不依赖生成顺序。
+/// 原版很多pass形如 <c>for (i &lt; area * density) TileRunner(rand(x), rand(y), ...)</c>，
+/// 数量与整张地图面积成正比。无限世界没有整图面积，因此折算成**每chunk期望团数**，
+/// 再按全局X分带布置：每个带由 <c>band</c> 唯一确定，任何chunk都能独立重放附近的带，
+/// 从而保证跨chunk一致、不依赖生成顺序。
 /// </summary>
 public static class PatchScatterChunk
 {
     /// <summary>
-    /// 在 chunk 覆盖的范围内重放附近所有分带的 TileRunner。
+    /// 在chunk覆盖的范围内重放附近所有分带的TileRunner。
     /// </summary>
-    /// <param name="patchesPerChunk">折算到每个 chunk（宽度 = ChunkGeometry.Width）的期望团数。</param>
+    /// <param name="patchesPerChunk">折算到每个chunk（宽度 = ChunkGeometry.Width）的期望团数。</param>
     /// <param name="searchRadius">单团可能影响的最大水平半径，用于确定需要重放的分带范围。</param>
     public static void Run(
         ChunkGenContext ctx,
@@ -38,7 +38,7 @@ public static class PatchScatterChunk
     }
 
     /// <summary>
-    /// 与固定 type 的重载相同，但每团的目标 tile 由 <paramref name="typeSelector"/> 按分带决定，
+    /// 与固定type的重载相同，但每团的目标tile由 <paramref name="typeSelector"/> 按分带决定，
     /// 用于「按概率决定挖空 / 挖空并灌水」这类原版行为。
     /// </summary>
     public static void Run(

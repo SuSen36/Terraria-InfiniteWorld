@@ -24,7 +24,7 @@ internal readonly record struct BiomeLayout(int Jungle, int JungleRadius, int De
         int radius = (int)(600 * scale);
         int hive = (int)(80 * scale) * 2 + HiveMargin;
         int travel = (int)(32 * scale);
-        // 原版先定丛林侧，再从中线向同侧偏移 1/16..1/8 个世界宽度放沙漠。
+        // 原版先定丛林侧，再从中线向同侧偏移1/16..1/8个世界宽度放沙漠。
         int desertDistance = source.HashRange(0, DesertSalt, half / 8, half / 4);
         int beach = side > 0 ? settings.LeftBeach : width - settings.RightBeach;
         int min = beach + radius;
@@ -55,7 +55,7 @@ internal readonly record struct BiomeLayout(int Jungle, int JungleRadius, int De
 
     internal static bool Intersects(TerrainRegionSettings settings, (long Start, int Width, int Gap) span)
     {
-        // 用相对距离避免远端坐标转 int；跨零或跨来源号时，两侧读同一组占地。
+        // 用相对距离避免远端坐标转int；跨零或跨来源号时，两侧读同一组占地。
         int width = settings.Width;
         long index = ChunkGeometry.FloorDiv(span.Start, width);
         int local = ChunkGeometry.FloorMod(span.Start, width);
