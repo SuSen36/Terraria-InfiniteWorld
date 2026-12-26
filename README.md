@@ -35,6 +35,7 @@ Core/                          全部模组代码（命名空间 TerrariaInfinit
 Core/World/                    坐标几何与区域地形
 Core/Biomes/                   群系数据与群系流
 Core/Chunks/                   chunk 模型、存储与生成管线（生成 Pass 在 Chunks/Passes/）
+Core/Compat/                   可选模组兼容包
 Core/Persistence/              持久化辅助
 Core/Systems/                  tModLoader ModSystem 与图格/持久化适配器
 ```

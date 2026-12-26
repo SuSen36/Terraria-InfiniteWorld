@@ -2714,7 +2714,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		return style == SurfaceBackgroundID.Forest1 || style == SurfaceBackgroundID.Forest2 || style == SurfaceBackgroundID.Forest3 || style == SurfaceBackgroundID.Forest4;
 	}
 
-	internal bool TryPrepareRespawnWindow(long globalTileX, Player player)
+	internal bool TryPrepareRespawnWindow(long globalTileX, Player player, [CallerMemberName] string source = "")
 	{
 		bool ready = false;
 		if (!UsesRemoteWindowState && IsInfiniteWorld && _initialized &&
@@ -2725,15 +2725,15 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			if (Main.netMode == NetmodeID.Server && player.dead && !_window.ContainsGlobalRange(target.LeftInclusive, target.RightInclusive))
 			{
 				ActiveWindow? resident = PlanSharedWindow(target, (player, ResidentOnly: true));
-				ready = resident != null && ExecuteChunkAlignedWindowMove(resident, player);
+				ready = resident != null && ExecuteChunkAlignedWindowMove(resident, player, source);
 			}
 			else
-				ready = TryCoverRelocationRange(target, player);
+				ready = TryCoverRelocationRange(target, player, source);
 		}
 		return ready;
 	}
 
-	private bool TryCoverRelocationRange(GlobalRange target, Player player)
+	private bool TryCoverRelocationRange(GlobalRange target, Player player, [CallerMemberName] string source = "")
 	{
 		bool ready = _window!.ContainsGlobalRange(target.LeftInclusive, target.RightInclusive);
 		if (!ready && !UsesRemoteWindowState)
@@ -2741,7 +2741,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			ActiveWindow? next = PlanSharedWindow(target, (player, ResidentOnly: false));
 			ready = next != null && CanApplySharedLayout(next, player)
 				&& (Main.netMode != NetmodeID.Server || PrepareEnteringColumns(next))
-				&& ExecuteChunkAlignedWindowMove(next, player);
+				&& ExecuteChunkAlignedWindowMove(next, player, source);
 		}
 		return ready;
 	}
@@ -3192,7 +3192,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		return _window != null && TryCoverRelocationRange(new GlobalRange(globalTileX, globalTileX), relocatingPlayer);
 	}
 
-	private bool ExecuteChunkAlignedWindowMove(ActiveWindow next, Player? relocatingPlayer = null)
+	private bool ExecuteChunkAlignedWindowMove(ActiveWindow next, Player? relocatingPlayer = null, [CallerMemberName] string source = "")
 	{
 		if (_hardmodeWindow != null && ShouldLogLayoutWait(LayoutWait.Hardmode))
 			Mod.Logger.Debug($"Waiting for hardmode conversion to finish before moving layout {_layoutRevision}.");
@@ -3203,7 +3203,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			try
 			{
 				moved = CanApplySharedLayout(next, relocatingPlayer, reportWait: true) &&
-					CanCommitNetworkWindowMove(next, relocatingPlayer) && CommitWindowMove(next);
+					CanCommitNetworkWindowMove(next, relocatingPlayer) && CommitWindowMove(next, source);
 			}
 			finally
 			{
@@ -3213,9 +3213,10 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		return moved;
 	}
 
-	private bool CommitWindowMove(ActiveWindow next)
+	private bool CommitWindowMove(ActiveWindow next, string source)
 	{
-		Stopwatch? timing = _potionRequest != null ? Stopwatch.StartNew() : null;
+		Stopwatch timing = Stopwatch.StartNew();
+		int reused = 0;
 		ActiveWindow previous = _window!;
 		if (_pylonsDirty)
 			RefreshPylonIndex();
@@ -3227,6 +3228,11 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		{
 			long? oldColumn = previous.Columns[slot];
 			long? newColumn = next.Columns[slot];
+			// 空槽不算复用；同一全球列换了本地槽仍需要搬运。
+			if (transition.SourceSlots[slot] >= 0)
+			{
+				reused += rows;
+			}
 			if (oldColumn == newColumn)
 				continue;
 
@@ -3244,12 +3250,15 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors(previous);
 		long revision = checked(_layoutRevision + 1);
-		// 专服只发布已就绪的列。后台请求按全局坐标归属，A换列不能取消B的预取。
-		if (Main.netMode != NetmodeID.Server)
+		// 已落入存储的进入块无需接管生成器。与专服一样保留按全局坐标排队的工作，
+		// 迟到结果仍由ApplyPumpedChunk核对存储和当前窗口，不能清空其他位置的预取。
+		bool residentOnly = Main.netMode == NetmodeID.Server ||
+			(_store is TwldChunkStore store && enteringChunks.All(store.IsGenerated));
+		if (!residentOnly)
 		{
 			if (_chunkPump?.WaitForIdle() == false)
 			{
-				Mod.Logger.Warn("Postponed window change while chunk generation is still running.");
+				Mod.Logger.Warn($"Postponed window change while chunk generation is still running. source={source} revision={_layoutRevision} entering={enteringChunks.Count} planAndWaitMs={timing.Elapsed.TotalMilliseconds:F1}");
 				return false;
 			}
 			_chunkPump?.Pump(ApplyPumpedChunk, drain: true);
@@ -3258,7 +3267,6 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			_generationAlerts.Clear();
 		}
 
-		long waited = timing?.ElapsedMilliseconds ?? 0;
 		MarkActiveNpcAreasDirty();
 
 		Dictionary<ChunkCoord, (ChunkData Chunk, bool LoadedFromStore)> enteringChunkData = new(enteringChunks.Count);
@@ -3276,10 +3284,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		long loaded = timing?.ElapsedMilliseconds ?? 0;
 		if (missingEnteringChunks.Count > 0)
 		{
-			if (Main.netMode == NetmodeID.Server)
+			if (residentOnly)
 			{
 				foreach (ChunkCoord missing in missingEnteringChunks)
 					_chunkPump?.Request(missing, ChunkGenPriority.Visible);
@@ -3309,12 +3316,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		long generated = timing?.ElapsedMilliseconds ?? 0;
 		using MapLightTransition mapLightTransition = Main.dedServ ? default : new(this, waitForLocalPlayer: true);
 		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().CaptureCurrentWindow(_window!);
-		long captured = timing?.ElapsedMilliseconds ?? 0;
 		FlushWindowChunks(leavingChunks);
-		long saved = timing?.ElapsedMilliseconds ?? 0;
 		foreach (ChunkCoord coord in leavingChunks)
 			_activeLiquidOffsets.Remove(coord);
 
@@ -3346,8 +3350,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		Main.PylonSystem.RequestImmediateUpdate();
 		RefreshPylonIndex();
 		ReconcileDungeonOldMan();
-		if (timing != null)
-			Mod.Logger.Info($"ReturnPotion {_potionRequest?.Id} revision={revision} left={(next.IsContiguous ? next.ToGlobalX(0) : (long?)null)} entering={enteringChunks.Count} missing={missingEnteringChunks.Count} planAndWaitMs={waited} loadMs={loaded - waited} generateMs={generated - loaded} mapCaptureMs={captured - generated} flushMs={saved - captured} projectAndRestoreMs={timing.ElapsedMilliseconds - saved}");
+		Mod.Logger.Info($"WindowMove source={source} revision={revision} left={(next.IsContiguous ? next.ToGlobalX(0) : (long?)null)} " +
+			$"entering={enteringChunks.Count} leaving={leavingChunks.Count} reused={reused} missing={missingEnteringChunks.Count} " +
+			$"total={timing.Elapsed.TotalMilliseconds:F1}ms");
 		return true;
 	}
 

@@ -24,8 +24,7 @@ public sealed class MagicStorageLocator : GlobalItem
 
 	public override bool InstancePerEntity => true;
 
-	public override bool IsLoadingEnabled(Mod mod) => ModLoader.TryGetMod(MagicStorageCompat.ModName, out Mod storage)
-		&& storage.Version == MagicStorageCompat.SupportedVersion;
+	public override bool IsLoadingEnabled(Mod mod) => MagicStorageCompat.Compatibility.Resolve() != null;
 
 	public override bool AppliesToEntity(Item entity, bool lateInstantiation) => lateInstantiation && entity.ModItem is Locator;
 

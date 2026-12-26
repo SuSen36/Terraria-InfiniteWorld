@@ -77,34 +77,44 @@ internal static class TileSnapshotAdapter
 		// 越界写入可能截断，必须在清格前拒绝。
 		if (snapshot.LiquidType > MaxLiquidType)
 			throw new InvalidDataException($"Liquid ID {snapshot.LiquidType} exceeds this engine's tile capacity.");
+		// 保留tML对所有已注册TileData的清理；原版五个平面在局部组装后各写一次。
 		tile.ClearEverything();
-		tile.HasTile = snapshot.HasTile;
-		tile.CheckingLiquid = snapshot.CheckingLiquid;
-		tile.SkipLiquid = snapshot.SkipLiquid;
-		tile.TileType = snapshot.TileType;
-		tile.WallType = snapshot.WallType;
-		tile.WallFrameNumber = snapshot.WallFrameBits & 3;
-		tile.WallFrameX = ((snapshot.WallFrameBits >> 2) & 15) * 36;
-		tile.WallFrameY = ((snapshot.WallFrameBits >> 6) & 7) * 36;
-		tile.TileFrameNumber = snapshot.TileFrameNumber;
-		tile.TileFrameX = snapshot.FrameX;
-		tile.TileFrameY = snapshot.FrameY;
-		tile.TileColor = snapshot.TileColor;
-		tile.WallColor = snapshot.WallColor;
-		tile.LiquidAmount = snapshot.LiquidAmount;
-		tile.LiquidType = snapshot.LiquidType;
-		tile.IsHalfBlock = snapshot.HalfBlock;
-		tile.Slope = (SlopeType)snapshot.Slope;
-		tile.RedWire = snapshot.WireRed;
-		tile.BlueWire = snapshot.WireBlue;
-		tile.GreenWire = snapshot.WireGreen;
-		tile.YellowWire = snapshot.WireYellow;
-		tile.HasActuator = snapshot.Actuator;
-		tile.IsActuated = snapshot.Inactive;
-		tile.IsTileInvisible = snapshot.InvisibleBlock;
-		tile.IsWallInvisible = snapshot.InvisibleWall;
-		tile.IsTileFullbright = snapshot.FullbrightBlock;
-		tile.IsWallFullbright = snapshot.FullbrightWall;
+		tile.Get<LiquidData>() = new LiquidData
+		{
+			CheckingLiquid = snapshot.CheckingLiquid,
+			SkipLiquid = snapshot.SkipLiquid,
+			Amount = snapshot.LiquidAmount,
+			LiquidType = snapshot.LiquidType
+		};
+		tile.Get<WallTypeData>() = new WallTypeData { Type = snapshot.WallType };
+		tile.Get<TileTypeData>() = new TileTypeData { Type = snapshot.TileType };
+		tile.Get<TileWallWireStateData>() = new TileWallWireStateData
+		{
+			HasTile = snapshot.HasTile,
+			WallFrameNumber = snapshot.WallFrameBits & 3,
+			WallFrameX = ((snapshot.WallFrameBits >> 2) & 15) * 36,
+			WallFrameY = ((snapshot.WallFrameBits >> 6) & 7) * 36,
+			TileFrameNumber = snapshot.TileFrameNumber,
+			TileFrameX = snapshot.FrameX,
+			TileFrameY = snapshot.FrameY,
+			TileColor = snapshot.TileColor,
+			WallColor = snapshot.WallColor,
+			IsHalfBlock = snapshot.HalfBlock,
+			Slope = (SlopeType)snapshot.Slope,
+			RedWire = snapshot.WireRed,
+			BlueWire = snapshot.WireBlue,
+			GreenWire = snapshot.WireGreen,
+			YellowWire = snapshot.WireYellow,
+			HasActuator = snapshot.Actuator,
+			IsActuated = snapshot.Inactive
+		};
+		tile.Get<TileWallBrightnessInvisibilityData>() = new TileWallBrightnessInvisibilityData
+		{
+			IsTileInvisible = snapshot.InvisibleBlock,
+			IsWallInvisible = snapshot.InvisibleWall,
+			IsTileFullbright = snapshot.FullbrightBlock,
+			IsWallFullbright = snapshot.FullbrightWall
+		};
 	}
 
 	private static bool ShouldUseVanillaContainerFrame(Tile tile)

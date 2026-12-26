@@ -69,7 +69,7 @@ public sealed partial class InfiniteWorldSystem
 			}
 		}
 
-		long performStart = Stopwatch.GetTimestamp();
+		long? originX = request.Returning ? peer.Portal?.Home.X : request.Origin.X;
 		if (ready && request.Returning && peer.Portal is ReturnPortal gate && _window!.ContainsGlobal(gate.Origin.X, 0)
 			&& (!UsesRemoteWindowState || request.ConfirmedOrigin == gate.Origin))
 		{
@@ -98,7 +98,8 @@ public sealed partial class InfiniteWorldSystem
 		if (ready && _potionRequest == null)
 		{
 			_potionLighting = (request.Id, request.Started);
-			Mod.Logger.Info($"ReturnPotion {request.Id} return={request.Returning} origin={request.Origin.X} target={request.Ready?.Tile.X ?? request.Origin.X} bed={request.Ready?.IsBed} revision={_layoutRevision} readyMs={Stopwatch.GetElapsedTime(request.Started, performStart).TotalMilliseconds:F1} performMs={Stopwatch.GetElapsedTime(performStart).TotalMilliseconds:F1}");
+			Mod.Logger.Info($"ReturnPotion {request.Id} return={request.Returning} origin={originX} target={request.Ready?.Tile.X ?? request.Origin.X} " +
+				$"total={Stopwatch.GetElapsedTime(request.Started).TotalMilliseconds:F1}ms");
 		}
 	}
 

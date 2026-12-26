@@ -3,6 +3,10 @@
 	<!-- Import tModLoader mod properties -->
 	<Import Project="..\tModLoader.targets" />
 
+	<PropertyGroup>
+		<Optimize>true</Optimize>
+	</PropertyGroup>
+
 	<ItemGroup>
 		<Reference Include="MagicStorage">
 			<HintPath>..\ModAssemblies\MagicStorage_v0.7.0.11.dll</HintPath>

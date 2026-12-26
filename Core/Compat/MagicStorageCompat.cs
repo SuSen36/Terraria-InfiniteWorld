@@ -19,7 +19,7 @@ namespace TerrariaInfiniteWorld.Core.Compat;
 internal sealed class MagicStorageCompat : ILoadable
 {
 	internal const string ModName = "MagicStorage";
-	internal static readonly Version SupportedVersion = new(0, 7, 0, 11);
+	internal static readonly CompatVersion Compatibility = new(ModName, new(0, 7, 0, 11), new(0, 7, 1));
 	internal static MagicStorageCompat? Instance { get; private set; }
 	private const string LinkKey = "infiniteStorageCenter";
 	private const string WorldLinksKey = "infiniteStorageLinks";
@@ -53,9 +53,7 @@ internal sealed class MagicStorageCompat : ILoadable
 
 	public void Load(Mod mod)
 	{
-		if (!ModLoader.TryGetMod(ModName, out Mod storage) || storage.Version != SupportedVersion)
-			mod.Logger.Warn($"Magic Storage compatibility disabled: expected {SupportedVersion}, found {storage?.Version}.");
-		else if (Instance == null)
+		if (Compatibility.Resolve(mod) != null && Instance == null)
 		{
 			// Link会立即发包。布局提交前不能向客户端发送新坐标，也不应重发整个存储网络。
 			if (Main.dedServ)

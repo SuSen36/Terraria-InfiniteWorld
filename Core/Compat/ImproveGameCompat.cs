@@ -24,7 +24,7 @@ namespace TerrariaInfiniteWorld.Core.Compat;
 internal sealed class ImproveGameCompat : ILoadable
 {
 	private const string ModName = "ImproveGame";
-	private static readonly Version SupportedVersion = new(1, 8, 3);
+	private static readonly CompatVersion Compatibility = new(ModName, new(1, 8, 3), new(1, 9));
 	internal static ImproveGameCompat? Instance { get; private set; }
 	private readonly List<Point16>[] _points = new List<Point16>[(int)GlobeKind.Count];
 	private ActiveWindow? _projected;
@@ -51,9 +51,7 @@ internal sealed class ImproveGameCompat : ILoadable
 
 	public void Load(Mod mod)
 	{
-		if (!ModLoader.TryGetMod(ModName, out Mod other) || other.Version != SupportedVersion)
-			mod.Logger.Warn($"ImproveGame globe compatibility disabled: expected {SupportedVersion}, found {other?.Version}.");
-		else if (Instance == null)
+		if (Compatibility.Resolve(mod) != null && Instance == null)
 		{
 			// ImproveGame的静态入口没有On_包装。试投和实际揭示必须经过同一查询。
 			Reveal[] operations = [GlobeRevealer.RevealOnceForAll, GlobeRevealer.RevealMarble, GlobeRevealer.RevealGranite,

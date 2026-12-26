@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using Microsoft.Xna.Framework;
 using Terraria;
@@ -8,6 +9,8 @@ namespace TerrariaInfiniteWorld.Core.Systems;
 
 internal sealed record GraveTrip(uint Id)
 {
+	internal readonly long Started = Stopwatch.GetTimestamp();
+	internal long? OriginX { get; init; }
 	internal uint LastSent;
 	internal ReturnPoint? Confirmed;
 	internal long Revision;
@@ -30,7 +33,10 @@ public sealed partial class InfiniteWorldSystem
 		}
 		else
 		{
-			GraveTrip trip = peer.GraveTransfer ??= new GraveTrip(now);
+			GraveTrip trip = peer.GraveTransfer ??= new GraveTrip(now)
+			{
+				OriginX = _window == null ? null : ReturnPoint.Capture(_window, player.position)?.X
+			};
 			ReturnPoint point = trip.Confirmed ?? peer.GravePoint.Value;
 			int y = (int)(point.Y / EntityTilePixels);
 			bool ready = UsesRemoteWindowState

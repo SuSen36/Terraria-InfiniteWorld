@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using BetterPotions.Content.Potions.Grave;
 using Microsoft.Xna.Framework;
 using Terraria;
@@ -13,7 +14,7 @@ namespace TerrariaInfiniteWorld.Core.Compat;
 internal sealed class BetterPotionsCompat : ILoadable
 {
 	private const string ModName = "BetterPotions";
-	private static readonly Version SupportedVersion = new(1, 3, 2);
+	private static readonly CompatVersion Compatibility = new(ModName, new(1, 3, 2), new(1, 4));
 	private delegate void Kill(GravePotionPlayer self, double damage, int direction, bool pvp, PlayerDeathReason reason);
 	private delegate void KillHook(Kill orig, GravePotionPlayer self, double damage, int direction, bool pvp, PlayerDeathReason reason);
 	private delegate bool CanUse(GravePotion self, Player player);
@@ -23,9 +24,8 @@ internal sealed class BetterPotionsCompat : ILoadable
 
 	public void Load(Mod mod)
 	{
-		if (!ModLoader.TryGetMod(ModName, out Mod other) || other.Version != SupportedVersion)
-			mod.Logger.Warn($"Better Potions grave compatibility disabled: expected {SupportedVersion}, found {other?.Version}.");
-		else if (InfiniteWorldSystem.GravePotionType == 0 && other.TryFind(nameof(GravePotion), out ModItem item) && item is GravePotion potion)
+		if (Compatibility.Resolve(mod) is Mod other && InfiniteWorldSystem.GravePotionType == 0 &&
+			other.TryFind(nameof(GravePotion), out ModItem item) && item is GravePotion potion)
 		{
 			// 配置关闭时不注册物品。三个覆写均无On_入口，只挂已加载实例的强类型委托。
 			Action<double, int, bool, PlayerDeathReason> kill = ModContent.GetInstance<GravePotionPlayer>().Kill;
@@ -68,6 +68,7 @@ internal sealed class BetterPotionsCompat : ILoadable
 			Vector2? destination = system.PrepareGraveDestination(peer);
 			if (destination is Vector2 position)
 			{
+				GraveTrip trip = peer.GraveTransfer;
 				GravePotionPlayer grave = player.GetModPlayer<GravePotionPlayer>();
 				grave.gravePotionPos = position;
 				orig(self, player, frame);
@@ -75,6 +76,9 @@ internal sealed class BetterPotionsCompat : ILoadable
 				grave.gravePotionPos = Vector2.Zero;
 				peer.GravePoint = arrived ? null : peer.GravePoint;
 				peer.GraveTransfer = null;
+				if (trip != null)
+					system.Mod.Logger.Info($"GravePotion {trip.Id} origin={trip.OriginX} arrived={arrived} " +
+						$"total={Stopwatch.GetElapsedTime(trip.Started).TotalMilliseconds:F1}ms");
 			}
 			else if (peer.GraveTransfer != null)
 			{
